@@ -39,42 +39,74 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
 
   useEffect(() => {
+    let mounted = true;
+
     async function loadProducts() {
+      setLoading(true);
+      setError("");
+
       const { data, error } = await supabase
         .from("products")
-        .select("*")
+        .select(
+          "id,name,slug,category,description,price,pricing_type,image_url"
+        )
         .eq("active", true)
         .order("created_at", { ascending: false });
 
+      if (!mounted) return;
+
       if (error) {
-        setError("دریافت محصولات با مشکل مواجه شد.");
+        console.error("Load products error:", error);
+        setError("دریافت محصولات با مشکل مواجه شد. لطفاً دوباره تلاش کن.");
       } else {
-        setProducts(data || []);
+        setProducts((data || []) as Product[]);
       }
 
       setLoading(false);
     }
 
     loadProducts();
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const categories = useMemo(
     () => [
       "همه محصولات",
-      ...Array.from(new Set(products.map((p) => p.category))),
+      ...Array.from(
+        new Set(
+          products
+            .map((product) => product.category)
+            .filter((category): category is string =>
+              Boolean(category?.trim())
+            )
+        )
+      ),
     ],
     [products]
   );
 
   const filteredProducts = useMemo(() => {
+    const normalizedSearch = search.trim().toLocaleLowerCase();
+
     return products.filter((product) => {
       const categoryMatch =
         activeCategory === "همه محصولات" ||
         product.category === activeCategory;
 
+      const searchableText = [
+        product.name,
+        product.description,
+        product.category,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase();
+
       const searchMatch =
-        product.name.includes(search.trim()) ||
-        product.description.includes(search.trim());
+        !normalizedSearch || searchableText.includes(normalizedSearch);
 
       return categoryMatch && searchMatch;
     });
@@ -82,26 +114,12 @@ export default function ProductsPage() {
 
   function formatPrice(price: number | null) {
     if (price === null) return "استعلام قیمت";
+
     return `${new Intl.NumberFormat("fa-IR").format(price)} تومان`;
   }
 
   return (
     <main className="products-page">
-      <header className="products-header">
-        <Link href="/" className="back-home">
-          <ArrowLeft size={18} />
-          بازگشت به خانه
-        </Link>
-
-        <Link href="/" className="products-logo">
-          TIKTAAK<span>SHOP</span>
-        </Link>
-
-        <div className="products-header-icon">
-          <ShoppingBag size={21} />
-        </div>
-      </header>
-
       <section className="products-hero">
         <div className="products-glow" />
 
@@ -121,11 +139,41 @@ export default function ProductsPage() {
 
         <div className="products-search">
           <Search size={20} />
+
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="دنبال چی می‌گردی؟"
+            aria-label="جست‌وجوی محصولات"
           />
+
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="text-sm text-gray-400 hover:text-white"
+            >
+              پاک کردن
+            </button>
+          )}
+        </div>
+
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/cart"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white transition hover:border-cyan-400 hover:text-cyan-400"
+          >
+            <ShoppingBag size={18} />
+            سبد خرید
+          </Link>
+
+          <Link
+            href="/account/orders"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-3 text-sm font-bold text-white transition hover:border-cyan-400 hover:text-cyan-400"
+          >
+            سفارش‌های من
+            <ArrowLeft size={17} />
+          </Link>
         </div>
       </section>
 
@@ -137,26 +185,44 @@ export default function ProductsPage() {
           </div>
 
           <div className="products-count">
-            {filteredProducts.length} محصول
+            {loading
+              ? "در حال بارگذاری"
+              : `${new Intl.NumberFormat("fa-IR").format(
+                  filteredProducts.length
+                )} محصول`}
           </div>
         </div>
 
-        <div className="products-categories">
-          {categories.map((category) => (
-            <button
-              key={category}
-              onClick={() => setActiveCategory(category)}
-              className={activeCategory === category ? "active" : ""}
-            >
-              {category}
-            </button>
-          ))}
-        </div>
+        {!loading && !error && categories.length > 1 && (
+          <div className="products-categories">
+            {categories.map((category) => (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setActiveCategory(category)}
+                className={activeCategory === category ? "active" : ""}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+        )}
 
         {loading ? (
-          <div className="products-empty">در حال دریافت محصولات...</div>
+          <div className="products-empty">
+            در حال دریافت محصولات...
+          </div>
         ) : error ? (
-          <div className="products-empty">{error}</div>
+          <div className="products-empty">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-xl bg-cyan-500 px-5 py-2 font-bold text-white"
+            >
+              تلاش دوباره
+            </button>
+          </div>
         ) : (
           <>
             <div className="products-grid">
@@ -171,12 +237,13 @@ export default function ProductsPage() {
                     aria-label={`مشاهده ${product.name}`}
                   >
                     <div className="product-card-top">
-                      <span className="product-tag">جدید</span>
+                      <span className="product-tag">محصول</span>
 
                       {product.image_url ? (
                         <img
                           src={product.image_url}
                           alt={product.name}
+                          loading="lazy"
                           className="h-40 w-full rounded-2xl object-cover transition-transform duration-500 hover:scale-105"
                         />
                       ) : (
@@ -236,11 +303,6 @@ export default function ProductsPage() {
           <span>محصولات دیجیتال</span>
         </div>
       </section>
-
-      <footer className="products-footer">
-        © 2026 TIKTAAK SHOP
-        <span>YOUR DIGITAL WORLD</span>
-      </footer>
     </main>
   );
 }
