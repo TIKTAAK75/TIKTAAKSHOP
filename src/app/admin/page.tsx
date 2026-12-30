@@ -4,20 +4,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import {
-  LayoutDashboard,
-  Package,
-  ShoppingCart,
-  Plus,
-  Search,
-  Pencil,
-  Trash2,
-  Power,
-  LogOut,
-  X,
-  Loader2,
-  TrendingUp,
-  Boxes,
-  RefreshCw,
+  LayoutDashboard, Package, ShoppingCart, Plus, Search, Pencil,
+  Trash2, Power, LogOut, X, Loader2, TrendingUp, Boxes, RefreshCw
 } from "lucide-react";
 
 type Product = {
@@ -31,6 +19,7 @@ type Product = {
   pricing_type: "fixed" | "quantity" | "custom";
   min_quantity: number | null;
   active: boolean;
+  delivery_method: "manual" | "automatic";
 };
 
 type Order = {
@@ -52,6 +41,7 @@ const emptyForm = {
   min_quantity: "1",
   image_url: "",
   active: true,
+  delivery_method: "manual" as "manual" | "automatic",
 };
 
 export default function AdminPage() {
@@ -76,8 +66,7 @@ export default function AdminPage() {
   async function checkAdmin() {
     setChecking(true);
 
-    const { data: { user }, error: authError } =
-      await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
 
     if (authError || !user) {
       window.location.href = "/admin";
@@ -106,12 +95,8 @@ export default function AdminPage() {
     setError("");
 
     const [productResult, orderResult] = await Promise.all([
-      supabase.from("products").select("*").order("created_at", {
-        ascending: false,
-      }),
-      supabase.from("orders").select("*").order("created_at", {
-        ascending: false,
-      }),
+      supabase.from("products").select("*").order("created_at", { ascending: false }),
+      supabase.from("orders").select("*").order("created_at", { ascending: false }),
     ]);
 
     if (productResult.error) {
@@ -134,12 +119,14 @@ export default function AdminPage() {
 
   function openNewProduct() {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm });
+    setError("");
     setModal(true);
   }
 
   function openEditProduct(product: Product) {
     setEditing(product);
+    setError("");
     setForm({
       name: product.name,
       slug: product.slug,
@@ -150,47 +137,49 @@ export default function AdminPage() {
       pricing_type: product.pricing_type,
       min_quantity: product.min_quantity?.toString() || "1",
       active: product.active,
+      delivery_method: product.delivery_method || "manual",
     });
     setModal(true);
   }
 
   async function uploadProductImage(file: File) {
-  if (file.size > 5 * 1024 * 1024) {
-    alert("حجم عکس نباید بیشتر از ۵ مگابایت باشد");
-    return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert("حجم عکس نباید بیشتر از ۵ مگابایت باشد");
+      return;
+    }
+
+    setUploadingImage(true);
+
+    try {
+      const extension = file.name.split(".").pop() || "jpg";
+      const fileName = `${Date.now()}.${extension}`;
+
+      const { error } = await supabase.storage
+        .from("product-images")
+        .upload(fileName, file, {
+          cacheControl: "3600",
+          upsert: false,
+        });
+
+      if (error) throw error;
+
+      const { data } = supabase.storage
+        .from("product-images")
+        .getPublicUrl(fileName);
+
+      setForm((prev) => ({
+        ...prev,
+        image_url: data.publicUrl,
+      }));
+
+      alert("عکس با موفقیت آپلود شد");
+    } catch (error: any) {
+      alert(error.message || "خطا در آپلود عکس");
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
-  setUploadingImage(true);
-
-  try {
-    const extension = file.name.split(".").pop() || "jpg";
-    const fileName = `${Date.now()}.${extension}`;
-
-    const { error } = await supabase.storage
-      .from("product-images")
-      .upload(fileName, file, {
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (error) throw error;
-
-    const { data } = supabase.storage
-      .from("product-images")
-      .getPublicUrl(fileName);
-
-    setForm((prev) => ({
-      ...prev,
-      image_url: data.publicUrl,
-    }));
-
-    alert("عکس با موفقیت آپلود شد");
-  } catch (error: any) {
-    alert(error.message || "خطا در آپلود عکس");
-  } finally {
-    setUploadingImage(false);
-  }
-}
   async function saveProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -208,6 +197,7 @@ export default function AdminPage() {
       pricing_type: form.pricing_type,
       min_quantity: Number(form.min_quantity) || 1,
       active: form.active,
+      delivery_method: form.delivery_method,
       updated_at: new Date().toISOString(),
     };
 
@@ -255,10 +245,7 @@ export default function AdminPage() {
   }
 
   async function deleteProduct(product: Product) {
-    const confirmed = window.confirm(
-      `محصول «${product.name}» حذف شود؟`
-    );
-
+    const confirmed = window.confirm(`محصول «${product.name}» حذف شود؟`);
     if (!confirmed) return;
 
     const { error } = await supabase
@@ -296,7 +283,6 @@ export default function AdminPage() {
   return (
     <main dir="rtl" className="min-h-screen bg-[#080d18] text-white">
       <div className="flex min-h-screen">
-
         <aside className="hidden md:flex w-64 shrink-0 flex-col border-l border-white/10 bg-[#0d1422] p-5">
           <div className="mb-10">
             <h1 className="text-xl font-black tracking-wide">
@@ -456,6 +442,9 @@ export default function AdminPage() {
                       <p className="mt-1 text-sm text-cyan-300">
                         {product.price !== null ? Number(product.price).toLocaleString("fa-IR") + " تومان" : "قیمت توافقی"}
                       </p>
+                      <p className="mt-1 text-xs text-gray-400">
+                        روش تحویل: {product.delivery_method === "automatic" ? "خودکار از انبار" : "دستی توسط مدیر"}
+                      </p>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -473,9 +462,7 @@ export default function AdminPage() {
                 ))}
 
                 {!loading && filteredProducts.length === 0 && (
-                  <p className="p-8 text-center text-sm text-gray-500">
-                    محصولی پیدا نشد.
-                  </p>
+                  <p className="p-8 text-center text-sm text-gray-500">محصولی پیدا نشد.</p>
                 )}
               </div>
             </>
@@ -543,41 +530,59 @@ export default function AdminPage() {
                 <label className="mb-2 block text-sm text-gray-300">توضیحات</label>
                 <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3 outline-none focus:border-cyan-400" />
               </div>
+
               <div>
-  <label className="mb-2 block text-sm text-gray-300">
-    تصویر محصول
-  </label>
+                <label className="mb-2 block text-sm text-gray-300">تصویر محصول</label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingImage}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) uploadProductImage(file);
+                    e.target.value = "";
+                  }}
+                  className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3"
+                />
 
- <input
-  type="file"
-  accept="image/png,image/jpeg,image/webp"
-  disabled={uploadingImage}
-  onChange={(e) => {
-    const file = e.target.files?.[0];
-    if (file) uploadProductImage(file);
-    e.target.value = "";
-  }}
-  className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3"
-/>
+                {uploadingImage && (
+                  <p className="mt-2 text-sm text-cyan-400">در حال آپلود تصویر...</p>
+                )}
 
-{uploadingImage && (
-  <p className="mt-2 text-sm text-cyan-400">
-    در حال آپلود تصویر...
-  </p>
-)}
+                {form.image_url && (
+                  <img
+                    src={form.image_url}
+                    alt="پیش‌نمایش محصول"
+                    className="mt-3 h-32 w-full rounded-xl border border-white/10 object-contain"
+                  />
+                )}
+              </div>
 
-  {form.image_url && (
-    <img
-      src={form.image_url}
-      alt="پیش‌نمایش محصول"
-      className="mt-3 h-32 w-full rounded-xl border border-white/10 object-contain"
-    />
-  )}
-</div>
+              <div>
+                <label className="mb-2 block text-sm text-gray-300">روش تحویل محصول</label>
+                <select
+                  value={form.delivery_method}
+                  onChange={(e) => setForm({
+                    ...form,
+                    delivery_method: e.target.value as "manual" | "automatic"
+                  })}
+                  className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3"
+                >
+                  <option value="manual">تحویل دستی توسط مدیر</option>
+                  <option value="automatic">تحویل خودکار از انبار</option>
+                </select>
+                <p className="mt-2 text-xs leading-6 text-gray-500">
+                  محصولات خودکار پس از تکمیل اتصال سیستم پرداخت و تحویل، از موجودی انبار به مشتری تحویل داده می‌شوند.
+                </p>
+              </div>
 
               <div>
                 <label className="mb-2 block text-sm text-gray-300">نوع قیمت‌گذاری</label>
-                <select value={form.pricing_type} onChange={(e) => setForm({ ...form, pricing_type: e.target.value as typeof form.pricing_type })} className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3">
+                <select
+                  value={form.pricing_type}
+                  onChange={(e) => setForm({ ...form, pricing_type: e.target.value as typeof form.pricing_type })}
+                  className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3"
+                >
                   <option value="fixed">قیمت ثابت</option>
                   <option value="quantity">بر اساس تعداد</option>
                   <option value="custom">قیمت توافقی</option>
@@ -605,7 +610,10 @@ export default function AdminPage() {
 
               {error && <p className="text-sm text-red-400">{error}</p>}
 
-              <button disabled={saving} className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 font-black text-[#07111d] disabled:opacity-50">
+              <button
+                disabled={saving || uploadingImage}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 font-black text-[#07111d] disabled:opacity-50"
+              >
                 {saving ? <Loader2 className="animate-spin" size={20} /> : <Plus size={19} />}
                 {saving ? "در حال ذخیره..." : editing ? "ذخیره تغییرات" : "ثبت محصول"}
               </button>
