@@ -1187,3 +1187,106 @@ button {
   background: #21d4fd;
   color: #07101e;
 }
+.products-empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: #9aa8bf;
+  border: 1px dashed rgba(255,255,255,.15);
+  border-radius: 20px;
+}
+
+.products-benefits {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 45px;
+  padding: 35px 20px;
+  border-top: 1px solid rgba(255,255,255,.08);
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+
+.products-benefits div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #21d4fd;
+}
+
+.products-benefits span {
+  color: #c5cede;
+  font-size: 13px;
+}
+
+.products-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 30px 7%;
+  color: #aab5ca;
+  font-size: 12px;
+}
+
+.products-footer span {
+  color: #21d4fd;
+  letter-spacing: 2px;
+}
+
+@media (max-width: 700px) {
+  .products-header {
+    padding: 18px 5%;
+  }
+
+  .products-logo {
+    font-size: 17px;
+  }
+
+  .back-home {
+    font-size: 11px;
+  }
+
+  .products-hero {
+    padding: 65px 18px 50px;
+  }
+
+  .products-hero p {
+    font-size: 13px;
+  }
+
+  .products-content {
+    padding: 25px 16px 55px;
+  }
+
+  .products-section-title h2 {
+    font-size: 21px;
+  }
+
+  .products-categories {
+    gap: 8px;
+  }
+
+  .products-categories button {
+    padding: 10px 13px;
+    font-size: 11px;
+  }
+
+  .products-grid {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  .product-card {
+    min-height: 245px;
+  }
+
+  .products-benefits {
+    gap: 20px;
+    flex-direction: column;
+    padding-right: 35px;
+  }
+
+  .products-footer {
+    gap: 12px;
+    flex-direction: column;
+    text-align: center;
+  }
+}
