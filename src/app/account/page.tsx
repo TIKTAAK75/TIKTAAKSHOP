@@ -2,84 +2,61 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-
-type UserInfo = {
-  email: string;
-  createdAt: string;
-};
 
 export default function AccountPage() {
   const router = useRouter();
 
-  const [user, setUser] = useState<UserInfo | null>(null);
+  const [email, setEmail] = useState("");
+  const [createdAt, setCreatedAt] = useState("");
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
-
     async function loadAccount() {
       const {
         data: { user },
         error,
       } = await supabase.auth.getUser();
 
-      if (!mounted) return;
-
       if (error || !user) {
         router.replace("/login");
         return;
       }
 
-      setUser({
-        email: user.email || "",
-        createdAt: user.created_at,
-      });
+      setEmail(user.email || "");
+      setCreatedAt(
+        user.created_at
+          ? new Date(user.created_at).toLocaleDateString("fa-IR")
+          : ""
+      );
 
       setLoading(false);
     }
 
     loadAccount();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-
-      if (event === "SIGNED_OUT" || !session) {
-        router.replace("/login");
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
   }, [router]);
 
   async function handleLogout() {
     setLoggingOut(true);
-
     const { error } = await supabase.auth.signOut();
 
     if (error) {
-      alert("خروج از حساب انجام نشد. دوباره تلاش کن.");
+      alert("خروج از حساب انجام نشد. دوباره تلاش کنید.");
       setLoggingOut(false);
       return;
     }
 
     router.replace("/login");
-    router.refresh();
   }
 
   if (loading) {
     return (
       <main
         dir="rtl"
-        className="min-h-screen bg-[#070b14] flex items-center justify-center text-white"
+        className="flex min-h-screen items-center justify-center bg-slate-950 text-white"
       >
         در حال بارگذاری حساب کاربری...
       </main>
@@ -89,106 +66,109 @@ export default function AccountPage() {
   return (
     <main
       dir="rtl"
-      className="min-h-screen bg-[#070b14] text-white px-4 py-8"
+      className="min-h-screen bg-slate-950 px-4 py-10 text-white"
     >
-      <div className="max-w-5xl mx-auto">
-        <header className="flex items-center justify-between gap-4 mb-10">
-          <Link href="/" className="text-2xl font-black">
-            TIKTAAK <span className="text-cyan-400">SHOP</span>
-          </Link>
+      <div className="mx-auto max-w-4xl">
+        <Link
+          href="/"
+          className="text-sm text-slate-400 transition hover:text-white"
+        >
+          ← بازگشت به فروشگاه
+        </Link>
 
-          <button
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="rounded-xl border border-red-500/30 text-red-400 px-4 py-2 text-sm hover:bg-red-500/10 transition disabled:opacity-50"
-          >
-            {loggingOut ? "در حال خروج..." : "خروج از حساب"}
-          </button>
-        </header>
-
-        <section className="rounded-3xl border border-white/10 bg-gradient-to-br from-[#142238] to-[#111827] p-6 sm:p-9 mb-7">
-          <div className="text-4xl mb-5">👋</div>
-
-          <p className="text-cyan-400 text-sm font-bold mb-2">
-            پنل اختصاصی مشتری
+        <div className="mt-8">
+          <p className="text-sm font-bold text-blue-400">
+            TIKTAAK SHOP
           </p>
-
-          <h1 className="text-3xl sm:text-4xl font-black mb-4">
-            خوش اومدی!
+          <h1 className="mt-2 text-3xl font-black">
+            حساب کاربری من
           </h1>
-
-          <p className="text-gray-300 break-all" dir="ltr">
-            {user?.email}
+          <p className="mt-3 text-sm text-slate-400">
+            مدیریت حساب، اطلاعات هویتی و سفارش‌های شما
           </p>
+        </div>
+
+        <section className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-500/15 text-2xl">
+              👤
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="font-bold">اطلاعات حساب</h2>
+              <p className="mt-1 break-all text-sm text-slate-400">
+                {email}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 border-t border-white/10 pt-5">
+            <p className="text-xs text-slate-500">
+              تاریخ ایجاد حساب
+            </p>
+            <p className="mt-2 text-sm font-medium">
+              {createdAt || "نامشخص"}
+            </p>
+          </div>
         </section>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <section className="mt-5 rounded-3xl border border-blue-500/20 bg-blue-500/[0.06] p-6">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-xl">
+              🛡️
+            </div>
+
+            <div className="flex-1">
+              <h2 className="font-bold">
+                احراز هویت مشتری
+              </h2>
+
+              <p className="mt-2 text-sm leading-7 text-slate-400">
+                برای ثبت سفارش، اطلاعات شماره موبایل و کد ملی خود را
+                ثبت کنید. تأیید تطابق اطلاعات در مرحله بعد انجام می‌شود.
+              </p>
+
+              <Link
+                href="/account/identity"
+                className="mt-5 inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold transition hover:bg-blue-500"
+              >
+                ثبت اطلاعات هویتی ←
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <Link
             href="/products"
-            className="rounded-2xl border border-white/10 bg-[#111827] p-6 hover:border-cyan-400/50 transition"
+            className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 transition hover:border-blue-500/40 hover:bg-white/[0.07]"
           >
-            <div className="text-3xl mb-4">🛍️</div>
-            <h2 className="font-black text-lg mb-2">فروشگاه</h2>
-            <p className="text-sm text-gray-400">
-              مشاهده و خرید محصولات دیجیتال
+            <div className="text-2xl">🛍️</div>
+            <h3 className="mt-3 font-bold">مشاهده محصولات</h3>
+            <p className="mt-2 text-sm text-slate-400">
+              محصولات فروشگاه را بررسی کنید.
             </p>
           </Link>
 
           <Link
             href="/cart"
-            className="rounded-2xl border border-white/10 bg-[#111827] p-6 hover:border-cyan-400/50 transition"
+            className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 transition hover:border-blue-500/40 hover:bg-white/[0.07]"
           >
-            <div className="text-3xl mb-4">🛒</div>
-            <h2 className="font-black text-lg mb-2">سبد خرید</h2>
-            <p className="text-sm text-gray-400">
-              مشاهده محصولات انتخاب‌شده
+            <div className="text-2xl">🛒</div>
+            <h3 className="mt-3 font-bold">سبد خرید</h3>
+            <p className="mt-2 text-sm text-slate-400">
+              محصولات انتخاب‌شده را مشاهده کنید.
             </p>
           </Link>
-
-          <div className="rounded-2xl border border-white/10 bg-[#111827] p-6">
-            <div className="text-3xl mb-4">🛡️</div>
-            <h2 className="font-black text-lg mb-2">احراز هویت</h2>
-            <p className="text-sm text-yellow-400">
-              تکمیل اطلاعات هویتی در مرحله بعد
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#111827] p-6">
-            <div className="text-3xl mb-4">📦</div>
-            <h2 className="font-black text-lg mb-2">سفارش‌های من</h2>
-            <p className="text-sm text-gray-400">
-              مشاهده سوابق سفارش‌ها پس از فعال‌سازی سفارش
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#111827] p-6">
-            <div className="text-3xl mb-4">📅</div>
-            <h2 className="font-black text-lg mb-2">عضویت</h2>
-            <p className="text-sm text-gray-400">
-              {user?.createdAt
-                ? new Date(user.createdAt).toLocaleDateString("fa-IR")
-                : "نامشخص"}
-            </p>
-          </div>
-
-          <button
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="text-right rounded-2xl border border-red-500/20 bg-red-500/5 p-6 hover:bg-red-500/10 transition"
-          >
-            <div className="text-3xl mb-4">🚪</div>
-            <h2 className="font-black text-lg mb-2 text-red-400">
-              خروج از حساب
-            </h2>
-            <p className="text-sm text-gray-400">
-              خروج امن از حساب کاربری
-            </p>
-          </button>
         </div>
 
-        <footer className="text-center text-xs text-gray-600 mt-12">
-          TIKTAAK SHOP · پنل مشتریان
-        </footer>
+        <button
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="mt-8 w-full rounded-xl border border-red-500/20 bg-red-500/10 px-5 py-4 font-bold text-red-400 transition hover:bg-red-500/20 disabled:opacity-50"
+        >
+          {loggingOut ? "در حال خروج..." : "خروج از حساب کاربری"}
+        </button>
       </div>
     </main>
   );
