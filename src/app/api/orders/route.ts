@@ -1,0 +1,242 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+
+export const runtime = "nodejs";
+
+type RequestedItem = {
+  id: string;
+  quantity: number;
+};
+
+export async function POST(request: NextRequest) {
+  try {
+    const authorization = request.headers.get("authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      return NextResponse.json(
+        { message: "برای ثبت سفارش باید وارد حساب شوید." },
+        { status: 401 }
+      );
+    }
+
+    const token = authorization.slice(7).trim();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+
+    if (authError || !user || !user.email_confirmed_at) {
+      return NextResponse.json(
+        { message: "حساب کاربری معتبر نیست یا ایمیل تأیید نشده است." },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+
+    const customerName = String(body.customer_name || "").trim();
+    const telegramUsername = String(body.telegram_username || "").trim();
+    const customerNote = String(body.customer_note || "").trim();
+
+    if (customerName.length < 2 || customerName.length > 100) {
+      return NextResponse.json(
+        { message: "نام و نام خانوادگی معتبر وارد کنید." },
+        { status: 400 }
+      );
+    }
+
+    if (telegramUsername.length > 64 || customerNote.length > 1000) {
+      return NextResponse.json(
+        { message: "اطلاعات واردشده بیش از حد مجاز است." },
+        { status: 400 }
+      );
+    }
+
+    const requestedItems: RequestedItem[] = body.items;
+
+    if (
+      !Array.isArray(requestedItems) ||
+      requestedItems.length === 0 ||
+      requestedItems.length > 50
+    ) {
+      return NextResponse.json(
+        { message: "سبد خرید معتبر نیست." },
+        { status: 400 }
+      );
+    }
+
+    const quantities = new Map<string, number>();
+
+    for (const item of requestedItems) {
+      const id = String(item?.id || "");
+      const quantity = Number(item?.quantity);
+
+      if (
+        !id ||
+        !Number.isSafeInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 1000
+      ) {
+        return NextResponse.json(
+          { message: "تعداد یا مشخصات محصول معتبر نیست." },
+          { status: 400 }
+        );
+      }
+
+      quantities.set(id, (quantities.get(id) || 0) + quantity);
+    }
+
+    const productIds = [...quantities.keys()];
+
+    if (productIds.length > 50) {
+      return NextResponse.json(
+        { message: "تعداد محصولات سفارش بیش از حد مجاز است." },
+        { status: 400 }
+      );
+    }
+
+    const { data: identity, error: identityError } =
+      await supabaseAdmin
+        .from("customer_identity")
+        .select("phone")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+    if (identityError) {
+      console.error("Identity lookup error:", identityError);
+      return NextResponse.json(
+        { message: "بررسی اطلاعات هویتی انجام نشد." },
+        { status: 500 }
+      );
+    }
+
+    if (!identity) {
+      return NextResponse.json(
+        { message: "ابتدا اطلاعات هویتی خود را در حساب کاربری ثبت کنید." },
+        { status: 403 }
+      );
+    }
+
+    const { data: products, error: productsError } =
+      await supabaseAdmin
+        .from("products")
+        .select(
+          "id,name,slug,category,description,price,pricing_type,min_quantity,image_url"
+        )
+        .in("id", productIds)
+        .eq("active", true);
+
+    if (productsError) {
+      console.error("Products lookup error:", productsError);
+      return NextResponse.json(
+        { message: "دریافت اطلاعات محصولات ناموفق بود." },
+        { status: 500 }
+      );
+    }
+
+    if (!products || products.length !== productIds.length) {
+      return NextResponse.json(
+        { message: "یکی از محصولات دیگر موجود یا فعال نیست." },
+        { status: 400 }
+      );
+    }
+
+    let totalAmount = 0;
+    const orderItems = [];
+
+    for (const product of products) {
+      const quantity = quantities.get(product.id) || 0;
+      const price = Number(product.price);
+
+      if (product.pricing_type === "custom" || !Number.isFinite(price) || price < 0) {
+        return NextResponse.json(
+          {
+            message: `قیمت محصول «${product.name}» نیاز به استعلام دارد. لطفاً با پشتیبانی تماس بگیرید.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const minimum = Math.max(1, Number(product.min_quantity) || 1);
+
+      if (quantity < minimum) {
+        return NextResponse.json(
+          {
+            message: `حداقل تعداد سفارش محصول «${product.name}» برابر ${minimum} است.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const lineTotal = price * quantity;
+
+      if (!Number.isSafeInteger(lineTotal) && !Number.isFinite(lineTotal)) {
+        return NextResponse.json(
+          { message: "محاسبه قیمت سفارش نامعتبر است." },
+          { status: 400 }
+        );
+      }
+
+      totalAmount += lineTotal;
+
+      orderItems.push({
+        product_id: product.id,
+        name: product.name,
+        slug: product.slug,
+        category: product.category,
+        description: product.description,
+        image_url: product.image_url,
+        unit_price: price,
+        quantity,
+        line_total: lineTotal,
+      });
+    }
+
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return NextResponse.json(
+        { message: "مبلغ سفارش معتبر نیست." },
+        { status: 400 }
+      );
+    }
+
+    const { data: order, error: orderError } =
+      await supabaseAdmin
+        .from("orders")
+        .insert({
+          customer_id: user.id,
+          customer_name: customerName,
+          telegram_username: telegramUsername || null,
+          phone: identity.phone,
+          items: orderItems,
+          total_amount: totalAmount,
+          payment_status: "pending",
+          order_status: "new",
+          customer_note: customerNote || null,
+        })
+        .select("id,created_at,total_amount,payment_status,order_status")
+        .single();
+
+    if (orderError) {
+      console.error("Order insert error:", orderError);
+      return NextResponse.json(
+        { message: "ثبت سفارش در دیتابیس انجام نشد." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "سفارش با موفقیت ثبت شد.",
+      order,
+    });
+  } catch (error) {
+    console.error("Create order error:", error);
+
+    return NextResponse.json(
+      { message: "خطای غیرمنتظره در ثبت سفارش." },
+      { status: 500 }
+    );
+  }
+}
