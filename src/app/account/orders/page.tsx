@@ -8,9 +8,11 @@ import {
   ArrowRight,
   Package,
   Clock,
-  CheckCircle2,
-  XCircle,
   CreditCard,
+  Copy,
+  Check,
+  KeyRound,
+  Truck,
 } from "lucide-react";
 
 type OrderItem = {
@@ -21,6 +23,15 @@ type OrderItem = {
   line_total: number;
 };
 
+type Delivery = {
+  id: string;
+  order_id: string;
+  product_id: string;
+  delivery_type: "automatic" | "manual";
+  delivery_content: string;
+  created_at: string;
+};
+
 type Order = {
   id: string;
   created_at: string;
@@ -29,6 +40,7 @@ type Order = {
   order_status: string;
   items: OrderItem[];
   customer_note: string | null;
+  deliveries: Delivery[];
 };
 
 function paymentLabel(status: string) {
@@ -71,6 +83,7 @@ export default function MyOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState("");
 
   useEffect(() => {
     async function loadOrders() {
@@ -99,7 +112,12 @@ export default function MyOrdersPage() {
           return;
         }
 
-        setOrders(result.orders || []);
+        setOrders(
+          (result.orders || []).map((order: Order) => ({
+            ...order,
+            deliveries: order.deliveries || [],
+          }))
+        );
       } catch {
         setError("ارتباط با سرور برقرار نشد.");
       } finally {
@@ -109,6 +127,21 @@ export default function MyOrdersPage() {
 
     loadOrders();
   }, []);
+
+  async function copyDelivery(delivery: Delivery) {
+    try {
+      await navigator.clipboard.writeText(delivery.delivery_content);
+      setCopiedId(delivery.id);
+
+      window.setTimeout(() => {
+        setCopiedId((current) =>
+          current === delivery.id ? "" : current
+        );
+      }, 2000);
+    } catch {
+      setError("کپی انجام نشد. لطفاً متن را دستی کپی کنید.");
+    }
+  }
 
   return (
     <main
@@ -134,7 +167,7 @@ export default function MyOrdersPage() {
           </h1>
 
           <p className="mt-3 text-sm text-slate-400">
-            وضعیت و جزئیات سفارش‌های ثبت‌شده خود را مشاهده کنید.
+            وضعیت سفارش‌ها و کدها و لینک‌های تحویل خود را مشاهده کنید.
           </p>
         </div>
 
@@ -170,93 +203,157 @@ export default function MyOrdersPage() {
           </div>
         ) : (
           <div className="mt-8 space-y-5">
-            {orders.map((order) => (
-              <article
-                key={order.id}
-                className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <p className="text-xs text-slate-500">
-                      شماره سفارش
-                    </p>
-                    <p className="mt-2 break-all text-sm font-bold">
-                      {order.id}
-                    </p>
+            {orders.map((order) => {
+              const orderDeliveries = order.deliveries || [];
+
+              return (
+                <article
+                  key={order.id}
+                  className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <p className="text-xs text-slate-500">
+                        شماره سفارش
+                      </p>
+                      <p className="mt-2 break-all text-sm font-bold">
+                        {order.id}
+                      </p>
+                    </div>
+
+                    <div className="text-left">
+                      <p className="text-xs text-slate-500">
+                        تاریخ ثبت
+                      </p>
+                      <p className="mt-2 text-sm">
+                        {new Date(order.created_at).toLocaleDateString("fa-IR")}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="text-left">
-                    <p className="text-xs text-slate-500">
-                      تاریخ ثبت
-                    </p>
-                    <p className="mt-2 text-sm">
-                      {new Date(order.created_at).toLocaleDateString("fa-IR")}
-                    </p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <span
+                      className={`rounded-full px-3 py-2 text-xs font-bold ${paymentColor(order.payment_status)}`}
+                    >
+                      <CreditCard size={13} className="ml-1 inline" />
+                      {paymentLabel(order.payment_status)}
+                    </span>
+
+                    <span
+                      className={`rounded-full bg-white/5 px-3 py-2 text-xs font-bold ${orderColor(order.order_status)}`}
+                    >
+                      <Clock size={13} className="ml-1 inline" />
+                      {orderLabel(order.order_status)}
+                    </span>
                   </div>
-                </div>
 
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <span
-                    className={`rounded-full px-3 py-2 text-xs font-bold ${paymentColor(order.payment_status)}`}
-                  >
-                    <CreditCard
-                      size={13}
-                      className="ml-1 inline"
-                    />
-                    {paymentLabel(order.payment_status)}
-                  </span>
+                  <div className="mt-6 border-t border-white/10 pt-5">
+                    <h3 className="mb-4 text-sm font-bold">
+                      محصولات سفارش
+                    </h3>
 
-                  <span
-                    className={`rounded-full bg-white/5 px-3 py-2 text-xs font-bold ${orderColor(order.order_status)}`}
-                  >
-                    <Clock
-                      size={13}
-                      className="ml-1 inline"
-                    />
-                    {orderLabel(order.order_status)}
-                  </span>
-                </div>
+                    <div className="space-y-3">
+                      {(order.items || []).map((item, index) => (
+                        <div
+                          key={`${item.product_id}-${index}`}
+                          className="flex items-center justify-between gap-3 text-sm"
+                        >
+                          <span className="text-slate-300">
+                            {item.name} × {item.quantity}
+                          </span>
 
-                <div className="mt-6 border-t border-white/10 pt-5">
-                  <h3 className="mb-4 text-sm font-bold">
-                    محصولات سفارش
-                  </h3>
+                          <span className="shrink-0 text-slate-400">
+                            {Number(item.line_total).toLocaleString("fa-IR")} تومان
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
 
-                  <div className="space-y-3">
-                    {(order.items || []).map((item, index) => (
-                      <div
-                        key={`${item.product_id}-${index}`}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="text-slate-300">
-                          {item.name} × {item.quantity}
-                        </span>
-
-                        <span className="shrink-0 text-slate-400">
-                          {Number(item.line_total).toLocaleString("fa-IR")} تومان
-                        </span>
+                  {order.payment_status === "paid" && (
+                    <div className="mt-6 rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.06] p-4 sm:p-5">
+                      <div className="flex items-center gap-2">
+                        <KeyRound size={19} className="text-cyan-400" />
+                        <h3 className="font-bold text-cyan-300">
+                          اطلاعات تحویل سفارش
+                        </h3>
                       </div>
-                    ))}
+
+                      {orderDeliveries.length === 0 ? (
+                        <div className="mt-4 flex items-start gap-3 text-sm leading-7 text-slate-400">
+                          <Truck size={19} className="mt-1 shrink-0" />
+                          پرداخت ثبت شده است؛ اطلاعات تحویل هنوز آماده نشده یا نیازمند بررسی مدیر است.
+                        </div>
+                      ) : (
+                        <div className="mt-5 space-y-4">
+                          {orderDeliveries.map((delivery, index) => (
+                            <div
+                              key={delivery.id}
+                              className="rounded-xl border border-white/10 bg-slate-950/70 p-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-300">
+                                  تحویل شماره {(
+                                    index + 1
+                                  ).toLocaleString("fa-IR")}
+                                </span>
+
+                                <span className="rounded-full bg-white/5 px-3 py-1 text-xs text-cyan-300">
+                                  {delivery.delivery_type === "automatic"
+                                    ? "تحویل خودکار"
+                                    : "تحویل دستی"}
+                                </span>
+                              </div>
+
+                              <pre
+                                dir="auto"
+                                className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-3 text-sm leading-7 text-green-300"
+                              >
+                                {delivery.delivery_content}
+                              </pre>
+
+                              <button
+                                type="button"
+                                onClick={() => copyDelivery(delivery)}
+                                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-cyan-500/15 px-4 py-2 text-sm font-bold text-cyan-300 transition hover:bg-cyan-500/25"
+                              >
+                                {copiedId === delivery.id ? (
+                                  <>
+                                    <Check size={16} />
+                                    کپی شد
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={16} />
+                                    کپی اطلاعات
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {order.customer_note && (
+                    <div className="mt-5 rounded-xl bg-white/[0.03] p-4 text-sm leading-7 text-slate-400">
+                      توضیحات: {order.customer_note}
+                    </div>
+                  )}
+
+                  <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5">
+                    <span className="text-sm text-slate-400">
+                      مبلغ کل
+                    </span>
+
+                    <strong className="text-lg text-blue-400">
+                      {Number(order.total_amount).toLocaleString("fa-IR")} تومان
+                    </strong>
                   </div>
-                </div>
-
-                {order.customer_note && (
-                  <div className="mt-5 rounded-xl bg-white/[0.03] p-4 text-sm leading-7 text-slate-400">
-                    توضیحات: {order.customer_note}
-                  </div>
-                )}
-
-                <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5">
-                  <span className="text-sm text-slate-400">
-                    مبلغ کل
-                  </span>
-
-                  <strong className="text-lg text-blue-400">
-                    {Number(order.total_amount).toLocaleString("fa-IR")} تومان
-                  </strong>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
