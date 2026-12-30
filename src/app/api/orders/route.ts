@@ -12,6 +12,8 @@ type RequestedItem = {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const PHONE_REGEX = /^[0-9+\-\s()]{8,20}$/;
+
 async function getAuthenticatedUser(request: NextRequest) {
   const authorization = request.headers.get("authorization");
 
@@ -69,7 +71,6 @@ export async function GET(request: NextRequest) {
 
     const customerOrders = orders || [];
 
-    // فقط سفارش‌های پرداخت‌شده مجاز به دریافت اطلاعات تحویل هستند.
     const paidOrderIds = customerOrders
       .filter((order) => order.payment_status === "paid")
       .map((order) => order.id);
@@ -156,8 +157,11 @@ export async function POST(request: NextRequest) {
     }
 
     const customerName = String(body.customer_name || "").trim();
-    const telegramUsername = String(body.telegram_username || "").trim();
+    const telegramUsername = String(body.telegram_username || "")
+      .trim()
+      .replace(/^@/, "");
     const customerNote = String(body.customer_note || "").trim();
+    const submittedPhone = String(body.phone || "").trim();
 
     if (customerName.length < 2 || customerName.length > 100) {
       return NextResponse.json(
@@ -166,9 +170,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (telegramUsername.length > 64 || customerNote.length > 1000) {
+    if (
+      telegramUsername.length > 64 ||
+      customerNote.length > 1000
+    ) {
       return NextResponse.json(
         { message: "اطلاعات واردشده بیش از حد مجاز است." },
+        { status: 400 }
+      );
+    }
+
+    if (submittedPhone && !PHONE_REGEX.test(submittedPhone)) {
+      return NextResponse.json(
+        { message: "شماره تماس واردشده معتبر نیست." },
         { status: 400 }
       );
     }
@@ -208,7 +222,10 @@ export async function POST(request: NextRequest) {
 
       if (newQuantity > 100) {
         return NextResponse.json(
-          { message: "حداکثر تعداد سفارش هر محصول ۱۰۰ واحد است." },
+          {
+            message:
+              "حداکثر تعداد سفارش هر محصول ۱۰۰ واحد است.",
+          },
           { status: 400 }
         );
       }
@@ -245,6 +262,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { message: "ابتدا اطلاعات هویتی خود را ثبت کنید." },
         { status: 403 }
+      );
+    }
+
+    const orderPhone = submittedPhone || identity.phone;
+
+    if (!orderPhone || !PHONE_REGEX.test(orderPhone)) {
+      return NextResponse.json(
+        {
+          message:
+            "شماره تماس معتبر در اطلاعات هویتی یا فرم سفارش ثبت نشده است.",
+        },
+        { status: 400 }
       );
     }
 
@@ -293,7 +322,10 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const minimum = Math.max(1, Number(product.min_quantity) || 1);
+      const minimum = Math.max(
+        1,
+        Number(product.min_quantity) || 1
+      );
 
       if (quantity < minimum) {
         return NextResponse.json(
@@ -345,7 +377,7 @@ export async function POST(request: NextRequest) {
           customer_id: user.id,
           customer_name: customerName,
           telegram_username: telegramUsername || null,
-          phone: identity.phone,
+          phone: orderPhone,
           items: orderItems,
           total_amount: totalAmount,
           payment_status: "pending",
