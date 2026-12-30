@@ -9,6 +9,9 @@ type RequestedItem = {
   quantity: number;
 };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 async function getAuthenticatedUser(request: NextRequest) {
   const authorization = request.headers.get("authorization");
 
@@ -17,6 +20,10 @@ async function getAuthenticatedUser(request: NextRequest) {
   }
 
   const token = authorization.slice(7).trim();
+
+  if (!token) {
+    return null;
+  }
 
   const {
     data: { user },
@@ -60,7 +67,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const orderIds = (orders || []).map((order) => order.id);
+    const customerOrders = orders || [];
+
+    // فقط سفارش‌های پرداخت‌شده مجاز به دریافت اطلاعات تحویل هستند.
+    const paidOrderIds = customerOrders
+      .filter((order) => order.payment_status === "paid")
+      .map((order) => order.id);
 
     let deliveries: {
       id: string;
@@ -68,18 +80,19 @@ export async function GET(request: NextRequest) {
       product_id: string;
       delivery_type: string;
       delivery_content: string;
+      quantity: number;
       created_at: string;
     }[] = [];
 
-    if (orderIds.length > 0) {
+    if (paidOrderIds.length > 0) {
       const { data: deliveryData, error: deliveryError } =
         await supabaseAdmin
           .from("order_deliveries")
           .select(
-            "id,order_id,product_id,delivery_type,delivery_content,created_at"
+            "id,order_id,product_id,delivery_type,delivery_content,quantity,created_at"
           )
           .eq("customer_id", user.id)
-          .in("order_id", orderIds)
+          .in("order_id", paidOrderIds)
           .order("created_at", { ascending: true });
 
       if (deliveryError) {
@@ -94,11 +107,14 @@ export async function GET(request: NextRequest) {
       deliveries = deliveryData || [];
     }
 
-    const ordersWithDeliveries = (orders || []).map((order) => ({
+    const ordersWithDeliveries = customerOrders.map((order) => ({
       ...order,
-      deliveries: deliveries.filter(
-        (delivery) => delivery.order_id === order.id
-      ),
+      deliveries:
+        order.payment_status === "paid"
+          ? deliveries.filter(
+              (delivery) => delivery.order_id === order.id
+            )
+          : [],
     }));
 
     return NextResponse.json({
@@ -131,6 +147,13 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { message: "اطلاعات سفارش معتبر نیست." },
+        { status: 400 }
+      );
+    }
 
     const customerName = String(body.customer_name || "").trim();
     const telegramUsername = String(body.telegram_username || "").trim();
@@ -166,14 +189,14 @@ export async function POST(request: NextRequest) {
     const quantities = new Map<string, number>();
 
     for (const item of requestedItems) {
-      const id = String(item?.id || "");
+      const id = String(item?.id || "").trim();
       const quantity = Number(item?.quantity);
 
       if (
-        !id ||
+        !UUID_REGEX.test(id) ||
         !Number.isSafeInteger(quantity) ||
         quantity < 1 ||
-        quantity > 1000
+        quantity > 100
       ) {
         return NextResponse.json(
           { message: "تعداد یا مشخصات محصول معتبر نیست." },
@@ -181,7 +204,16 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      quantities.set(id, (quantities.get(id) || 0) + quantity);
+      const newQuantity = (quantities.get(id) || 0) + quantity;
+
+      if (newQuantity > 100) {
+        return NextResponse.json(
+          { message: "حداکثر تعداد سفارش هر محصول ۱۰۰ واحد است." },
+          { status: 400 }
+        );
+      }
+
+      quantities.set(id, newQuantity);
     }
 
     const productIds = [...quantities.keys()];
@@ -274,7 +306,10 @@ export async function POST(request: NextRequest) {
 
       const lineTotal = price * quantity;
 
-      if (!Number.isFinite(lineTotal)) {
+      if (
+        !Number.isFinite(lineTotal) ||
+        !Number.isFinite(totalAmount + lineTotal)
+      ) {
         return NextResponse.json(
           { message: "محاسبه قیمت سفارش نامعتبر است." },
           { status: 400 }
