@@ -96,18 +96,43 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const items = Array.isArray(order.items) ? order.items : [];
-
-    const productExists = items.some((item: any) => {
-      return (
-        String(item.product_id || item.id || "") === productId &&
-        Number(item.quantity || 0) > 0
-      );
-    });
-
-    if (!productExists) {
+    if (!Array.isArray(order.items)) {
       return NextResponse.json(
-        { message: "این محصول در سفارش موردنظر وجود ندارد." },
+        { message: "اطلاعات محصولات سفارش معتبر نیست." },
+        { status: 400 }
+      );
+    }
+
+    let quantity = 0;
+
+    for (const item of order.items) {
+      const itemProductId = String(
+        item.product_id || item.id || ""
+      );
+
+      if (itemProductId !== productId) {
+        continue;
+      }
+
+      const itemQuantity = Number(item.quantity);
+
+      if (
+        !Number.isInteger(itemQuantity) ||
+        itemQuantity < 1 ||
+        itemQuantity > 100
+      ) {
+        return NextResponse.json(
+          { message: "تعداد محصول در سفارش معتبر نیست." },
+          { status: 400 }
+        );
+      }
+
+      quantity += itemQuantity;
+    }
+
+    if (quantity < 1 || quantity > 100) {
+      return NextResponse.json(
+        { message: "این محصول در سفارش وجود ندارد یا تعداد آن معتبر نیست." },
         { status: 400 }
       );
     }
@@ -127,7 +152,10 @@ export async function POST(request: NextRequest) {
 
     if (product.delivery_method !== "manual") {
       return NextResponse.json(
-        { message: "روش تحویل این محصول خودکار است و نباید دستی ثبت شود." },
+        {
+          message:
+            "روش تحویل این محصول خودکار است و نباید دستی ثبت شود.",
+        },
         { status: 400 }
       );
     }
@@ -149,28 +177,35 @@ export async function POST(request: NextRequest) {
 
     if (existingDelivery?.delivery_type === "automatic") {
       return NextResponse.json(
-        { message: "برای این محصول قبلاً تحویل خودکار ثبت شده است." },
+        {
+          message:
+            "برای این محصول قبلاً تحویل خودکار ثبت شده است.",
+        },
         { status: 409 }
       );
     }
 
-    const { data: delivery, error: deliveryError } = await supabaseAdmin
-      .from("order_deliveries")
-      .upsert(
-        {
-          order_id: orderId,
-          customer_id: order.customer_id,
-          product_id: productId,
-          delivery_type: "manual",
-          delivery_content: deliveryContent,
-          updated_at: new Date().toISOString(),
-        },
-        {
-          onConflict: "order_id,product_id",
-        }
-      )
-      .select("id, order_id, product_id, delivery_type, created_at")
-      .single();
+    const { data: delivery, error: deliveryError } =
+      await supabaseAdmin
+        .from("order_deliveries")
+        .upsert(
+          {
+            order_id: orderId,
+            customer_id: order.customer_id,
+            product_id: productId,
+            delivery_type: "manual",
+            delivery_content: deliveryContent,
+            quantity,
+            updated_at: new Date().toISOString(),
+          },
+          {
+            onConflict: "order_id,product_id",
+          }
+        )
+        .select(
+          "id, order_id, product_id, delivery_type, quantity, created_at"
+        )
+        .single();
 
     if (deliveryError) {
       console.error("Manual delivery error:", deliveryError);
