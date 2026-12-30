@@ -121,8 +121,11 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (phone.trim() && !/^[0-9+\-\s()]{8,20}$/.test(phone.trim())) {
-      setMessage("شماره تماس واردشده معتبر نیست.");
+    if (
+      !phone.trim() ||
+      !/^[0-9+\-\s()]{8,20}$/.test(phone.trim())
+    ) {
+      setMessage("لطفاً شماره تماس معتبر وارد کنید.");
       return;
     }
 
@@ -147,13 +150,11 @@ export default function CheckoutPage() {
         },
         body: JSON.stringify({
           customer_name: customerName.trim(),
-          telegram_username: telegramUsername.trim().replace(/^@/, ""),
-          customer_note: [
-            phone.trim() ? `شماره تماس: ${phone.trim()}` : "",
-            customerNote.trim(),
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
+          phone: phone.trim(),
+          telegram_username: telegramUsername
+            .trim()
+            .replace(/^@/, ""),
+          customer_note: customerNote.trim(),
           items: items.map((item) => ({
             id: item.id,
             quantity: item.quantity,
@@ -165,7 +166,8 @@ export default function CheckoutPage() {
 
       if (!response.ok) {
         setMessage(
-          result.message || "ثبت سفارش انجام نشد. دوباره تلاش کنید."
+          result.message ||
+            "ثبت سفارش انجام نشد. دوباره تلاش کنید."
         );
         return;
       }
@@ -310,7 +312,9 @@ export default function CheckoutPage() {
                   </label>
                   <input
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) =>
+                      setCustomerName(e.target.value)
+                    }
                     required
                     minLength={2}
                     maxLength={100}
@@ -322,16 +326,20 @@ export default function CheckoutPage() {
                 <div>
                   <label className="mb-2 flex items-center gap-2 text-sm font-medium">
                     <Phone size={16} />
-                    شماره تماس
+                    شماره تماس *
                   </label>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    required
                     maxLength={20}
                     inputMode="tel"
                     placeholder="مثلاً 09123456789"
                     className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
                   />
+                  <p className="mt-2 text-xs text-slate-500">
+                    این شماره به‌صورت جداگانه در سفارش شما ذخیره می‌شود.
+                  </p>
                 </div>
 
                 <div>
@@ -341,7 +349,9 @@ export default function CheckoutPage() {
                   </label>
                   <input
                     value={telegramUsername}
-                    onChange={(e) => setTelegramUsername(e.target.value)}
+                    onChange={(e) =>
+                      setTelegramUsername(e.target.value)
+                    }
                     maxLength={64}
                     placeholder="@username"
                     className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
@@ -355,7 +365,9 @@ export default function CheckoutPage() {
                   </label>
                   <textarea
                     value={customerNote}
-                    onChange={(e) => setCustomerNote(e.target.value)}
+                    onChange={(e) =>
+                      setCustomerNote(e.target.value)
+                    }
                     maxLength={1000}
                     rows={4}
                     placeholder="اگر توضیحی درباره سفارش دارید بنویسید..."
@@ -430,9 +442,7 @@ export default function CheckoutPage() {
                     className="flex items-start justify-between gap-4 border-b border-white/10 pb-4"
                   >
                     <div className="min-w-0">
-                      <p className="font-bold">
-                        {item.name}
-                      </p>
+                      <p className="font-bold">{item.name}</p>
                       <p className="mt-1 text-xs text-slate-400">
                         تعداد: {item.quantity.toLocaleString("fa-IR")}
                       </p>
