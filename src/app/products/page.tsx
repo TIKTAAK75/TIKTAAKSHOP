@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -10,75 +11,78 @@ import {
   Sparkles,
   ShieldCheck,
 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 
-const categories = [
-  "همه محصولات",
-  "اکانت و اشتراک",
-  "خدمات اینترنتی",
-  "نرم‌افزار و لایسنس",
-  "محصولات دانلودی",
-];
+type Product = {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  description: string;
+  price: number | null;
+  pricing_type: string;
+};
 
-const products = [
-  {
-    id: 1,
-    title: "اشتراک ویژه اینترنت",
-    category: "خدمات اینترنتی",
-    description: "اتصال سریع، پایدار و پرسرعت",
-    price: "از ۲۰۰,۰۰۰ تومان",
-    icon: "🌐",
-    color: "blue",
-    tag: "محبوب",
-  },
-  {
-    id: 2,
-    title: "اکانت‌های پریمیوم",
-    category: "اکانت و اشتراک",
-    description: "دسترسی به سرویس‌های ویژه",
-    price: "به‌زودی",
-    icon: "👑",
-    color: "purple",
-    tag: "ویژه",
-  },
-  {
-    id: 3,
-    title: "لایسنس نرم‌افزار",
-    category: "نرم‌افزار و لایسنس",
-    description: "نسخه‌های اصلی و کاربردی",
-    price: "به‌زودی",
-    icon: "💻",
-    color: "green",
-    tag: "جدید",
-  },
-  {
-    id: 4,
-    title: "محصولات دانلودی",
-    category: "محصولات دانلودی",
-    description: "فایل‌ها و محصولات دیجیتال",
-    price: "به‌زودی",
-    icon: "📦",
-    color: "orange",
-    tag: "دیجیتال",
-  },
-];
+const icons: Record<string, string> = {
+  "telegram-stars": "⭐",
+  "telegram-premium": "💎",
+  "gram-token": "🪙",
+  "telegram-ads": "📢",
+};
 
 export default function ProductsPage() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [activeCategory, setActiveCategory] = useState("همه محصولات");
   const [search, setSearch] = useState("");
 
+  useEffect(() => {
+    async function loadProducts() {
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .eq("active", true)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        setError("دریافت محصولات با مشکل مواجه شد.");
+      } else {
+        setProducts(data || []);
+      }
+
+      setLoading(false);
+    }
+
+    loadProducts();
+  }, []);
+
+  const categories = useMemo(
+    () => [
+      "همه محصولات",
+      ...Array.from(new Set(products.map((p) => p.category))),
+    ],
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
-      const matchesCategory =
+      const categoryMatch =
         activeCategory === "همه محصولات" ||
         product.category === activeCategory;
 
-      const matchesSearch =
-        product.title.includes(search.trim()) ||
+      const searchMatch =
+        product.name.includes(search.trim()) ||
         product.description.includes(search.trim());
 
-      return matchesCategory && matchesSearch;
+      return categoryMatch && searchMatch;
     });
-  }, [activeCategory, search]);
+  }, [products, activeCategory, search]);
+
+  function formatPrice(price: number | null) {
+    if (price === null) return "استعلام قیمت";
+    return `${new Intl.NumberFormat("fa-IR").format(price)} تومان`;
+  }
 
   return (
     <main className="products-page">
@@ -111,8 +115,7 @@ export default function ProductsPage() {
         </h1>
 
         <p>
-          هر چیزی که برای تجربه بهتر دنیای دیجیتال نیاز داری،
-          اینجاست.
+          محصولات و خدمات دیجیتال موردنیازت رو از اینجا پیدا کن.
         </p>
 
         <div className="products-search">
@@ -142,56 +145,63 @@ export default function ProductsPage() {
             <button
               key={category}
               onClick={() => setActiveCategory(category)}
-              className={
-                activeCategory === category ? "active" : ""
-              }
+              className={activeCategory === category ? "active" : ""}
             >
               {category}
             </button>
           ))}
         </div>
 
-        <div className="products-grid">
-          {filteredProducts.map((product) => (
-            <article
-              key={product.id}
-              className={`product-card ${product.color}`}
-            >
-              <div className="product-card-top">
-                <span className="product-tag">{product.tag}</span>
-                <span className="product-icon">{product.icon}</span>
-              </div>
-
-              <div className="product-card-info">
-                <span className="product-category">
-                  {product.category}
-                </span>
-
-                <h3>{product.title}</h3>
-                <p>{product.description}</p>
-              </div>
-
-              <div className="product-card-bottom">
-                <strong>{product.price}</strong>
-
-                <button
-                  className="product-buy-button"
-                  onClick={() =>
-                    alert("این محصول به‌زودی قابل خرید خواهد بود.")
-                  }
+        {loading ? (
+          <div className="products-empty">در حال دریافت محصولات...</div>
+        ) : error ? (
+          <div className="products-empty">{error}</div>
+        ) : (
+          <>
+            <div className="products-grid">
+              {filteredProducts.map((product) => (
+                <article
+                  key={product.id}
+                  className="product-card blue"
                 >
-                  مشاهده
-                  <ArrowLeft size={17} />
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+                  <div className="product-card-top">
+                    <span className="product-tag">جدید</span>
+                    <span className="product-icon">
+                      {icons[product.slug] || "✨"}
+                    </span>
+                  </div>
 
-        {filteredProducts.length === 0 && (
-          <div className="products-empty">
-            محصولی با این مشخصات پیدا نشد.
-          </div>
+                  <div className="product-card-info">
+                    <span className="product-category">
+                      {product.category}
+                    </span>
+
+                    <h3>{product.name}</h3>
+                    <p>{product.description}</p>
+                  </div>
+
+                  <div className="product-card-bottom">
+                    <strong>{formatPrice(product.price)}</strong>
+                    <button
+                      className="product-buy-button"
+                      onClick={() =>
+                        alert("ثبت سفارش به‌زودی فعال می‌شود.")
+                      }
+                    >
+                      مشاهده
+                      <ArrowLeft size={17} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {filteredProducts.length === 0 && (
+              <div className="products-empty">
+                محصولی با این مشخصات پیدا نشد.
+              </div>
+            )}
+          </>
         )}
       </section>
 
