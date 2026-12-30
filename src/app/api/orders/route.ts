@@ -30,7 +30,7 @@ async function getAuthenticatedUser(request: NextRequest) {
   return user;
 }
 
-// دریافت سفارش‌های کاربر واردشده
+// دریافت سفارش‌ها و تحویل‌های متعلق به مشتری
 export async function GET(request: NextRequest) {
   try {
     const user = await getAuthenticatedUser(request);
@@ -60,9 +60,50 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const orderIds = (orders || []).map((order) => order.id);
+
+    let deliveries: {
+      id: string;
+      order_id: string;
+      product_id: string;
+      delivery_type: string;
+      delivery_content: string;
+      created_at: string;
+    }[] = [];
+
+    if (orderIds.length > 0) {
+      const { data: deliveryData, error: deliveryError } =
+        await supabaseAdmin
+          .from("order_deliveries")
+          .select(
+            "id,order_id,product_id,delivery_type,delivery_content,created_at"
+          )
+          .eq("customer_id", user.id)
+          .in("order_id", orderIds)
+          .order("created_at", { ascending: true });
+
+      if (deliveryError) {
+        console.error("Get deliveries error:", deliveryError);
+
+        return NextResponse.json(
+          { message: "دریافت اطلاعات تحویل سفارش‌ها انجام نشد." },
+          { status: 500 }
+        );
+      }
+
+      deliveries = deliveryData || [];
+    }
+
+    const ordersWithDeliveries = (orders || []).map((order) => ({
+      ...order,
+      deliveries: deliveries.filter(
+        (delivery) => delivery.order_id === order.id
+      ),
+    }));
+
     return NextResponse.json({
       success: true,
-      orders: orders || [],
+      orders: ordersWithDeliveries,
     });
   } catch (error) {
     console.error("Orders GET error:", error);
@@ -81,7 +122,10 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { message: "برای ثبت سفارش باید وارد حساب شوید و ایمیل خود را تأیید کنید." },
+        {
+          message:
+            "برای ثبت سفارش باید وارد حساب شوید و ایمیل خود را تأیید کنید.",
+        },
         { status: 401 }
       );
     }
