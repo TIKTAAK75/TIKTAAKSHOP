@@ -9,27 +9,79 @@ type RequestedItem = {
   quantity: number;
 };
 
-export async function POST(request: NextRequest) {
-  try {
-    const authorization = request.headers.get("authorization");
+async function getAuthenticatedUser(request: NextRequest) {
+  const authorization = request.headers.get("authorization");
 
-    if (!authorization?.startsWith("Bearer ")) {
+  if (!authorization?.startsWith("Bearer ")) {
+    return null;
+  }
+
+  const token = authorization.slice(7).trim();
+
+  const {
+    data: { user },
+    error,
+  } = await supabaseAdmin.auth.getUser(token);
+
+  if (error || !user || !user.email_confirmed_at) {
+    return null;
+  }
+
+  return user;
+}
+
+// دریافت سفارش‌های کاربر واردشده
+export async function GET(request: NextRequest) {
+  try {
+    const user = await getAuthenticatedUser(request);
+
+    if (!user) {
       return NextResponse.json(
-        { message: "برای ثبت سفارش باید وارد حساب شوید." },
+        { message: "برای مشاهده سفارش‌ها وارد حساب شوید." },
         { status: 401 }
       );
     }
 
-    const token = authorization.slice(7).trim();
+    const { data: orders, error } = await supabaseAdmin
+      .from("orders")
+      .select(
+        "id,created_at,total_amount,payment_status,order_status,items,customer_note"
+      )
+      .eq("customer_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabaseAdmin.auth.getUser(token);
+    if (error) {
+      console.error("Get orders error:", error);
 
-    if (authError || !user || !user.email_confirmed_at) {
       return NextResponse.json(
-        { message: "حساب کاربری معتبر نیست یا ایمیل تأیید نشده است." },
+        { message: "دریافت سفارش‌ها انجام نشد." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      orders: orders || [],
+    });
+  } catch (error) {
+    console.error("Orders GET error:", error);
+
+    return NextResponse.json(
+      { message: "خطای غیرمنتظره در دریافت سفارش‌ها." },
+      { status: 500 }
+    );
+  }
+}
+
+// ثبت سفارش جدید
+export async function POST(request: NextRequest) {
+  try {
+    const user = await getAuthenticatedUser(request);
+
+    if (!user) {
+      return NextResponse.json(
+        { message: "برای ثبت سفارش باید وارد حساب شوید و ایمیل خود را تأیید کنید." },
         { status: 401 }
       );
     }
@@ -106,6 +158,7 @@ export async function POST(request: NextRequest) {
 
     if (identityError) {
       console.error("Identity lookup error:", identityError);
+
       return NextResponse.json(
         { message: "بررسی اطلاعات هویتی انجام نشد." },
         { status: 500 }
@@ -114,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     if (!identity) {
       return NextResponse.json(
-        { message: "ابتدا اطلاعات هویتی خود را در حساب کاربری ثبت کنید." },
+        { message: "ابتدا اطلاعات هویتی خود را ثبت کنید." },
         { status: 403 }
       );
     }
@@ -130,6 +183,7 @@ export async function POST(request: NextRequest) {
 
     if (productsError) {
       console.error("Products lookup error:", productsError);
+
       return NextResponse.json(
         { message: "دریافت اطلاعات محصولات ناموفق بود." },
         { status: 500 }
@@ -150,10 +204,14 @@ export async function POST(request: NextRequest) {
       const quantity = quantities.get(product.id) || 0;
       const price = Number(product.price);
 
-      if (product.pricing_type === "custom" || !Number.isFinite(price) || price < 0) {
+      if (
+        product.pricing_type === "custom" ||
+        !Number.isFinite(price) ||
+        price < 0
+      ) {
         return NextResponse.json(
           {
-            message: `قیمت محصول «${product.name}» نیاز به استعلام دارد. لطفاً با پشتیبانی تماس بگیرید.`,
+            message: `قیمت محصول «${product.name}» نیاز به استعلام دارد.`,
           },
           { status: 400 }
         );
@@ -172,7 +230,7 @@ export async function POST(request: NextRequest) {
 
       const lineTotal = price * quantity;
 
-      if (!Number.isSafeInteger(lineTotal) && !Number.isFinite(lineTotal)) {
+      if (!Number.isFinite(lineTotal)) {
         return NextResponse.json(
           { message: "محاسبه قیمت سفارش نامعتبر است." },
           { status: 400 }
@@ -215,11 +273,14 @@ export async function POST(request: NextRequest) {
           order_status: "new",
           customer_note: customerNote || null,
         })
-        .select("id,created_at,total_amount,payment_status,order_status")
+        .select(
+          "id,created_at,total_amount,payment_status,order_status"
+        )
         .single();
 
     if (orderError) {
       console.error("Order insert error:", orderError);
+
       return NextResponse.json(
         { message: "ثبت سفارش در دیتابیس انجام نشد." },
         { status: 500 }
