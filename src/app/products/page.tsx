@@ -14,6 +14,7 @@ import {
 import { supabase } from "../../lib/supabase";
 
 type Product = {
+  image_url: string | null;
   id: string;
   name: string;
   slug: string;
@@ -162,14 +163,23 @@ export default function ProductsPage() {
               {filteredProducts.map((product) => (
                 <article
                   key={product.id}
-                  className="product-card blue"
+                  className="product-card blue overflow-hidden"
                 >
                   <div className="product-card-top">
-                    <span className="product-tag">جدید</span>
-                    <span className="product-icon">
-                      {icons[product.slug] || "✨"}
-                    </span>
-                  </div>
+  <span className="product-tag">جدید</span>
+
+  {product.image_url ? (
+    <img
+      src={product.image_url}
+      alt={product.name}
+      className="h-40 w-full rounded-2xl object-cover transition-transform duration-500 hover:scale-105"
+    />
+  ) : (
+    <span className="product-icon">
+      {icons[product.slug] || "✨"}
+    </span>
+  )}
+</div>
 
                   <div className="product-card-info">
                     <span className="product-category">
