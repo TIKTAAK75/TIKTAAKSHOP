@@ -49,6 +49,7 @@ const emptyForm = {
   price: "",
   pricing_type: "fixed" as "fixed" | "quantity" | "custom",
   min_quantity: "1",
+  image_url: "",
   active: true,
 };
 
