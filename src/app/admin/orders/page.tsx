@@ -225,7 +225,7 @@ export default function AdminOrdersPage() {
 
       setDeliveryMessages((current) => ({
         ...current,
-        [key]: "اطلاعات تحویل با موفقیت برای مشتری ثبت شد.",
+        [key]: `اطلاعات تحویل ${Number(result.quantity || item.quantity).toLocaleString("fa-IR")} عدد با موفقیت برای مشتری ثبت شد.`,
       }));
 
       setDeliveryValues((current) => ({
@@ -249,31 +249,68 @@ export default function AdminOrdersPage() {
     order: Order,
     value: string
   ) {
+    if (value === order.order_status) return;
+
+    if (value === "completed") {
+      const confirmed = window.confirm(
+        "آیا مطمئن هستید که می‌خواهید این سفارش را تکمیل‌شده اعلام کنید؟\n\nسیستم ابتدا کامل بودن تحویل تمام محصولات را بررسی می‌کند."
+      );
+
+      if (!confirmed) return;
+    }
+
     setSavingId(order.id);
     setMessage("");
     setError("");
 
-    const { error: updateError } = await supabase
-      .from("orders")
-      .update({ order_status: value })
-      .eq("id", order.id);
+    try {
+      const token = await getAccessToken();
 
-    if (updateError) {
-      setError("تغییر وضعیت سفارش انجام نشد: " + updateError.message);
+      if (!token) {
+        throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
+      }
+
+      const response = await fetch(
+        "/api/admin/orders/update-status",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            order_id: order.id,
+            order_status: value,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "تغییر وضعیت سفارش انجام نشد."
+        );
+      }
+
+      setOrders((current) =>
+        current.map((item) =>
+          item.id === order.id
+            ? { ...item, order_status: value }
+            : item
+        )
+      );
+
+      setMessage(result.message || "وضعیت سفارش تغییر کرد.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "خطای غیرمنتظره در تغییر وضعیت سفارش."
+      );
+    } finally {
       setSavingId("");
-      return;
     }
-
-    setOrders((current) =>
-      current.map((item) =>
-        item.id === order.id
-          ? { ...item, order_status: value }
-          : item
-      )
-    );
-
-    setMessage("وضعیت پردازش سفارش تغییر کرد.");
-    setSavingId("");
   }
 
   async function updatePaymentStatus(
@@ -282,106 +319,83 @@ export default function AdminOrdersPage() {
   ) {
     if (value === order.payment_status) return;
 
-    if (value === "paid") {
-      const confirmed = window.confirm(
-        "آیا دریافت واقعی وجه این سفارش را بررسی و تأیید کرده‌ای؟\n\nپس از تأیید، کدهای محصولات خودکار از انبار تخصیص داده می‌شوند."
+    if (value !== "paid") {
+      setError(
+        "تغییر وضعیت پرداخت به‌صورت مستقیم غیرفعال است. برای استرداد یا اصلاح پرداخت باید فرایند امن جداگانه انجام شود."
       );
-
-      if (!confirmed) return;
-
-      setSavingId(order.id);
-      setMessage("");
-      setError("");
-
-      try {
-        const token = await getAccessToken();
-
-        if (!token) {
-          throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
-        }
-
-        const response = await fetch(
-          "/api/admin/orders/confirm-payment",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              order_id: order.id,
-            }),
-          }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "تأیید پرداخت انجام نشد."
-          );
-        }
-
-        setOrders((current) =>
-          current.map((item) =>
-            item.id === order.id
-              ? {
-                  ...item,
-                  payment_status: "paid",
-                  order_status: "processing",
-                }
-              : item
-          )
-        );
-
-        const automatic = Number(
-          result.delivery?.automatic_quantity || 0
-        );
-        const manual = Number(
-          result.delivery?.manual_quantity || 0
-        );
-
-        setMessage(
-          `پرداخت تأیید شد. ${automatic} واحد تحویل خودکار انجام شد و ${manual} واحد نیازمند تحویل دستی است.`
-        );
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "خطای غیرمنتظره در تأیید پرداخت."
-        );
-      } finally {
-        setSavingId("");
-      }
-
       return;
     }
+
+    const confirmed = window.confirm(
+      "آیا دریافت واقعی وجه این سفارش را بررسی و تأیید کرده‌ای؟\n\nپس از تأیید، کدهای محصولات خودکار از انبار تخصیص داده می‌شوند."
+    );
+
+    if (!confirmed) return;
 
     setSavingId(order.id);
     setMessage("");
     setError("");
 
-    const { error: updateError } = await supabase
-      .from("orders")
-      .update({ payment_status: value })
-      .eq("id", order.id);
+    try {
+      const token = await getAccessToken();
 
-    if (updateError) {
-      setError("تغییر وضعیت پرداخت انجام نشد: " + updateError.message);
+      if (!token) {
+        throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
+      }
+
+      const response = await fetch(
+        "/api/admin/orders/confirm-payment",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            order_id: order.id,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "تأیید پرداخت انجام نشد."
+        );
+      }
+
+      setOrders((current) =>
+        current.map((item) =>
+          item.id === order.id
+            ? {
+                ...item,
+                payment_status: "paid",
+                order_status: "processing",
+              }
+            : item
+        )
+      );
+
+      const automatic = Number(
+        result.delivery?.automatic_quantity || 0
+      );
+      const manual = Number(
+        result.delivery?.manual_quantity || 0
+      );
+
+      setMessage(
+        `پرداخت تأیید شد. ${automatic} واحد تحویل خودکار انجام شد و ${manual} واحد نیازمند تحویل دستی است.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "خطای غیرمنتظره در تأیید پرداخت."
+      );
+    } finally {
       setSavingId("");
-      return;
     }
-
-    setOrders((current) =>
-      current.map((item) =>
-        item.id === order.id
-          ? { ...item, payment_status: value }
-          : item
-      )
-    );
-
-    setMessage("وضعیت پرداخت تغییر کرد.");
-    setSavingId("");
   }
 
   if (!authorized || (loading && orders.length === 0)) {
