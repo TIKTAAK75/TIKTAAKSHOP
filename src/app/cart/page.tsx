@@ -217,14 +217,16 @@ export default function CartPage() {
                 <span>تعداد اقلام</span>
                 <span>
                   {new Intl.NumberFormat("fa-IR").format(
-                    items.reduce((sum, item) => sum + item.quantity, 0)
+                    items.reduce(
+                      (sum, item) => sum + item.quantity,
+                      0
+                    )
                   )}
                 </span>
               </div>
 
               <div className="mb-5 flex justify-between border-t border-white/10 pt-5">
                 <span className="font-bold">مبلغ کل</span>
-
                 <strong className="text-cyan-300">
                   {formatPrice(total)}
                 </strong>
@@ -236,12 +238,12 @@ export default function CartPage() {
                 </p>
               )}
 
-              <button
-                disabled
-                className="w-full cursor-not-allowed rounded-xl bg-cyan-400 py-4 font-black text-black opacity-60"
+              <Link
+                href="/checkout"
+                className="block w-full rounded-xl bg-cyan-400 py-4 text-center font-black text-black transition hover:bg-cyan-300"
               >
-                ادامه و ثبت سفارش (به‌زودی)
-              </button>
+                ادامه و ثبت سفارش
+              </Link>
 
               <p className="mt-4 text-center text-xs text-gray-500">
                 پرداخت آنلاین هنوز فعال نشده است.
