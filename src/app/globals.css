@@ -921,3 +921,119 @@ button {
     transition-duration: .01ms !important;
   }
 }
+/* TIKTAAK SHOP PRODUCTS PAGE */
+
+.products-page {
+  min-height: 100vh;
+  direction: rtl;
+  background: #070b14;
+  color: #f5f7ff;
+  font-family: inherit;
+  overflow: hidden;
+}
+
+.products-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 7%;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+
+.products-logo {
+  color: #fff;
+  font-size: 22px;
+  font-weight: 900;
+  text-decoration: none;
+  letter-spacing: 1px;
+}
+
+.products-logo span {
+  color: #21d4fd;
+  margin-right: 5px;
+}
+
+.back-home {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #aab5ca;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.products-header-icon {
+  color: #21d4fd;
+}
+
+.products-hero {
+  position: relative;
+  text-align: center;
+  padding: 95px 20px 70px;
+}
+
+.products-glow {
+  position: absolute;
+  width: 350px;
+  height: 350px;
+  background: #087cff;
+  filter: blur(150px);
+  opacity: .15;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.products-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #21d4fd;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.products-hero h1 {
+  position: relative;
+  font-size: clamp(36px, 6vw, 65px);
+  font-weight: 900;
+  margin: 25px 0 15px;
+}
+
+.products-hero h1 span {
+  color: #21d4fd;
+}
+
+.products-hero p {
+  color: #9aa8bf;
+  font-size: 16px;
+  line-height: 2;
+}
+
+.products-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 500px;
+  margin: 35px auto 0;
+  padding: 16px 20px;
+  border: 1px solid rgba(33,212,253,.25);
+  border-radius: 16px;
+  background: rgba(255,255,255,.04);
+  color: #21d4fd;
+}
+
+.products-search input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: white;
+  font: inherit;
+  text-align: right;
+}
+
+.products-search input::placeholder {
+  color: #718096;
+}
