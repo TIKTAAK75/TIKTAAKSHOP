@@ -14,7 +14,6 @@ import {
 import { supabase } from "../../lib/supabase";
 
 type Product = {
-  image_url: string | null;
   id: string;
   name: string;
   slug: string;
@@ -22,6 +21,7 @@ type Product = {
   description: string;
   price: number | null;
   pricing_type: string;
+  image_url: string | null;
 };
 
 const icons: Record<string, string> = {
@@ -165,42 +165,47 @@ export default function ProductsPage() {
                   key={product.id}
                   className="product-card blue overflow-hidden"
                 >
-                  <div className="product-card-top">
-  <span className="product-tag">جدید</span>
+                  <Link
+                    href={`/products/${encodeURIComponent(product.slug)}`}
+                    className="block"
+                    aria-label={`مشاهده ${product.name}`}
+                  >
+                    <div className="product-card-top">
+                      <span className="product-tag">جدید</span>
 
-  {product.image_url ? (
-    <img
-      src={product.image_url}
-      alt={product.name}
-      className="h-40 w-full rounded-2xl object-cover transition-transform duration-500 hover:scale-105"
-    />
-  ) : (
-    <span className="product-icon">
-      {icons[product.slug] || "✨"}
-    </span>
-  )}
-</div>
+                      {product.image_url ? (
+                        <img
+                          src={product.image_url}
+                          alt={product.name}
+                          className="h-40 w-full rounded-2xl object-cover transition-transform duration-500 hover:scale-105"
+                        />
+                      ) : (
+                        <span className="product-icon">
+                          {icons[product.slug] || "✨"}
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="product-card-info">
-                    <span className="product-category">
-                      {product.category}
-                    </span>
+                    <div className="product-card-info">
+                      <span className="product-category">
+                        {product.category}
+                      </span>
 
-                    <h3>{product.name}</h3>
-                    <p>{product.description}</p>
-                  </div>
+                      <h3>{product.name}</h3>
+                      <p>{product.description}</p>
+                    </div>
+                  </Link>
 
                   <div className="product-card-bottom">
                     <strong>{formatPrice(product.price)}</strong>
-                    <button
+
+                    <Link
+                      href={`/products/${encodeURIComponent(product.slug)}`}
                       className="product-buy-button"
-                      onClick={() =>
-                        alert("ثبت سفارش به‌زودی فعال می‌شود.")
-                      }
                     >
                       مشاهده
                       <ArrowLeft size={17} />
-                    </button>
+                    </Link>
                   </div>
                 </article>
               ))}
