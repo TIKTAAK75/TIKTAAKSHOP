@@ -29,6 +29,7 @@ type Delivery = {
   product_id: string;
   delivery_type: "automatic" | "manual";
   delivery_content: string;
+  quantity: number;
   created_at: string;
 };
 
@@ -298,11 +299,17 @@ export default function MyOrdersPage() {
                                   ).toLocaleString("fa-IR")}
                                 </span>
 
-                                <span className="rounded-full bg-white/5 px-3 py-1 text-xs text-cyan-300">
-                                  {delivery.delivery_type === "automatic"
-                                    ? "تحویل خودکار"
-                                    : "تحویل دستی"}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded-full bg-white/5 px-3 py-1 text-xs text-cyan-300">
+                                    {delivery.delivery_type === "automatic"
+                                      ? "تحویل خودکار"
+                                      : "تحویل دستی"}
+                                  </span>
+
+                                  <span className="rounded-full bg-blue-500/10 px-3 py-1 text-xs font-bold text-blue-300">
+                                    {(Number(delivery.quantity) || 1).toLocaleString("fa-IR")} عدد
+                                  </span>
+                                </div>
                               </div>
 
                               <pre
