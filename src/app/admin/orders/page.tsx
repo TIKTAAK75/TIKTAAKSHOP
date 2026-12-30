@@ -11,6 +11,9 @@ import {
   Loader2,
   Truck,
   Send,
+  Receipt,
+  X,
+  ExternalLink,
 } from "lucide-react";
 
 type OrderItem = {
@@ -33,6 +36,12 @@ type Order = {
   created_at: string;
   items: OrderItem[];
   customer_note: string | null;
+  receipt_path?: string | null;
+};
+
+type ReceiptPreview = {
+  orderId: string;
+  url: string;
 };
 
 export default function AdminOrdersPage() {
@@ -44,6 +53,7 @@ export default function AdminOrdersPage() {
   const [savingId, setSavingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
   const [deliveryValues, setDeliveryValues] = useState<
     Record<string, string>
   >({});
@@ -51,6 +61,13 @@ export default function AdminOrdersPage() {
   const [deliveryMessages, setDeliveryMessages] = useState<
     Record<string, string>
   >({});
+
+  const [receiptLoading, setReceiptLoading] = useState("");
+  const [receiptMessages, setReceiptMessages] = useState<
+    Record<string, string>
+  >({});
+  const [receiptPreview, setReceiptPreview] =
+    useState<ReceiptPreview | null>(null);
 
   async function getAccessToken() {
     const {
@@ -157,6 +174,67 @@ export default function AdminOrdersPage() {
     return `${orderId}:${productId}`;
   }
 
+  async function viewReceipt(order: Order) {
+    if (!order.receipt_path) {
+      setReceiptMessages((current) => ({
+        ...current,
+        [order.id]: "هنوز رسیدی برای این سفارش ثبت نشده است.",
+      }));
+      return;
+    }
+
+    setReceiptLoading(order.id);
+    setReceiptMessages((current) => ({
+      ...current,
+      [order.id]: "",
+    }));
+
+    try {
+      const token = await getAccessToken();
+
+      if (!token) {
+        throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
+      }
+
+      const response = await fetch(
+        "/api/admin/orders/receipt",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            order_id: order.id,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success || !result.signed_url) {
+        throw new Error(
+          result.message || "دریافت رسید پرداخت ناموفق بود."
+        );
+      }
+
+      setReceiptPreview({
+        orderId: order.id,
+        url: result.signed_url,
+      });
+    } catch (err) {
+      setReceiptMessages((current) => ({
+        ...current,
+        [order.id]:
+          err instanceof Error
+            ? err.message
+            : "خطای غیرمنتظره در دریافت رسید.",
+      }));
+    } finally {
+      setReceiptLoading("");
+    }
+  }
+
   async function submitManualDelivery(
     order: Order,
     item: OrderItem
@@ -225,7 +303,9 @@ export default function AdminOrdersPage() {
 
       setDeliveryMessages((current) => ({
         ...current,
-        [key]: `اطلاعات تحویل ${Number(result.quantity || item.quantity).toLocaleString("fa-IR")} عدد با موفقیت برای مشتری ثبت شد.`,
+        [key]: `اطلاعات تحویل ${Number(
+          result.quantity || item.quantity
+        ).toLocaleString("fa-IR")} عدد با موفقیت برای مشتری ثبت شد.`,
       }));
 
       setDeliveryValues((current) => ({
@@ -535,6 +615,53 @@ export default function AdminOrdersPage() {
                   </div>
                 </div>
 
+                <div className="mt-6 rounded-2xl border border-white/10 bg-black/20 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Receipt size={19} className="text-cyan-300" />
+                      <h3 className="text-sm font-bold">
+                        رسید پرداخت
+                      </h3>
+                    </div>
+
+                    {order.receipt_path ? (
+                      <span className="rounded-full bg-green-500/10 px-3 py-1 text-xs text-green-300">
+                        رسید ثبت شده
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs text-amber-300">
+                        بدون رسید
+                      </span>
+                    )}
+                  </div>
+
+                  {order.receipt_path && (
+                    <button
+                      type="button"
+                      onClick={() => viewReceipt(order)}
+                      disabled={receiptLoading === order.id}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold hover:bg-cyan-500 disabled:opacity-50 sm:w-auto"
+                    >
+                      {receiptLoading === order.id ? (
+                        <Loader2 size={17} className="animate-spin" />
+                      ) : (
+                        <Receipt size={17} />
+                      )}
+                      مشاهده رسید پرداخت
+                    </button>
+                  )}
+
+                  {receiptMessages[order.id] && (
+                    <p className="mt-3 text-xs leading-6 text-amber-300">
+                      {receiptMessages[order.id]}
+                    </p>
+                  )}
+
+                  <p className="mt-3 text-xs leading-6 text-gray-500">
+                    ثبت رسید به‌معنای تأیید پرداخت نیست. مبلغ را با تراکنش واقعی تطبیق دهید.
+                  </p>
+                </div>
+
                 <div className="mt-6 rounded-2xl bg-black/20 p-4">
                   <h3 className="mb-4 text-sm font-bold">
                     محصولات سفارش
@@ -721,6 +848,68 @@ export default function AdminOrdersPage() {
           </div>
         )}
       </div>
+
+      {receiptPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setReceiptPreview(null)}
+        >
+          <div
+            className="w-full max-w-3xl overflow-hidden rounded-2xl border border-white/10 bg-[#101a2b] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 p-4">
+              <div>
+                <h2 className="font-bold">رسید پرداخت مشتری</h2>
+                <p className="mt-1 break-all text-xs text-gray-500">
+                  سفارش: {receiptPreview.orderId}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setReceiptPreview(null)}
+                className="rounded-lg p-2 text-gray-400 hover:bg-white/10 hover:text-white"
+                aria-label="بستن"
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="max-h-[70vh] overflow-auto bg-black/30 p-3">
+              <img
+                src={receiptPreview.url}
+                alt="رسید پرداخت"
+                className="mx-auto h-auto max-h-[65vh] max-w-full rounded-lg object-contain"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-3 p-4">
+              <button
+                type="button"
+                onClick={() => setReceiptPreview(null)}
+                className="rounded-xl border border-white/10 px-4 py-3 text-sm text-gray-300 hover:bg-white/5"
+              >
+                بستن
+              </button>
+
+              <a
+                href={receiptPreview.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold hover:bg-cyan-500"
+              >
+                <ExternalLink size={16} />
+                باز کردن تصویر
+              </a>
+            </div>
+
+            <p className="px-4 pb-4 text-center text-xs text-amber-300">
+              لینک مشاهده رسید فقط ۲ دقیقه اعتبار دارد.
+            </p>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
