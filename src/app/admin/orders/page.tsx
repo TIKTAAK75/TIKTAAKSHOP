@@ -9,8 +9,15 @@ import {
   RefreshCw,
   Package,
   Loader2,
-  Save,
 } from "lucide-react";
+
+type OrderItem = {
+  product_id: string;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+};
 
 type Order = {
   id: string;
@@ -21,13 +28,7 @@ type Order = {
   payment_status: string;
   order_status: string;
   created_at: string;
-  items: {
-    product_id: string;
-    name: string;
-    quantity: number;
-    unit_price: number;
-    line_total: number;
-  }[];
+  items: OrderItem[];
   customer_note: string | null;
 };
 
@@ -40,6 +41,14 @@ export default function AdminOrdersPage() {
   const [savingId, setSavingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  async function getAccessToken() {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    return session?.access_token || null;
+  }
 
   async function checkAdmin() {
     const {
@@ -71,13 +80,13 @@ export default function AdminOrdersPage() {
     setLoading(true);
     setError("");
 
-    const { data, error } = await supabase
+    const { data, error: loadError } = await supabase
       .from("orders")
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (error) {
-      setError("دریافت سفارش‌ها ناموفق بود: " + error.message);
+    if (loadError) {
+      setError("دریافت سفارش‌ها ناموفق بود: " + loadError.message);
     } else {
       setOrders((data || []) as Order[]);
     }
@@ -89,22 +98,21 @@ export default function AdminOrdersPage() {
     checkAdmin();
   }, []);
 
-  async function updateOrder(
+  async function updateOrderStatus(
     order: Order,
-    field: "payment_status" | "order_status",
     value: string
   ) {
     setSavingId(order.id);
     setMessage("");
     setError("");
 
-    const { error } = await supabase
+    const { error: updateError } = await supabase
       .from("orders")
-      .update({ [field]: value })
+      .update({ order_status: value })
       .eq("id", order.id);
 
-    if (error) {
-      setError("تغییر وضعیت انجام نشد: " + error.message);
+    if (updateError) {
+      setError("تغییر وضعیت سفارش انجام نشد: " + updateError.message);
       setSavingId("");
       return;
     }
@@ -112,16 +120,124 @@ export default function AdminOrdersPage() {
     setOrders((current) =>
       current.map((item) =>
         item.id === order.id
-          ? { ...item, [field]: value }
+          ? { ...item, order_status: value }
           : item
       )
     );
 
-    setMessage("وضعیت سفارش با موفقیت تغییر کرد.");
+    setMessage("وضعیت پردازش سفارش تغییر کرد.");
     setSavingId("");
   }
 
-  if (!authorized || loading && orders.length === 0) {
+  async function updatePaymentStatus(
+    order: Order,
+    value: string
+  ) {
+    if (value === order.payment_status) return;
+
+    if (value === "paid") {
+      const confirmed = window.confirm(
+        "آیا دریافت واقعی وجه این سفارش را بررسی و تأیید کرده‌ای؟\n\nپس از تأیید، کدهای محصولات خودکار از انبار تخصیص داده می‌شوند."
+      );
+
+      if (!confirmed) return;
+
+      setSavingId(order.id);
+      setMessage("");
+      setError("");
+
+      try {
+        const token = await getAccessToken();
+
+        if (!token) {
+          throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
+        }
+
+        const response = await fetch(
+          "/api/admin/orders/confirm-payment",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              order_id: order.id,
+            }),
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "تأیید پرداخت انجام نشد."
+          );
+        }
+
+        setOrders((current) =>
+          current.map((item) =>
+            item.id === order.id
+              ? {
+                  ...item,
+                  payment_status: "paid",
+                  order_status: "processing",
+                }
+              : item
+          )
+        );
+
+        const automatic = Number(
+          result.delivery?.automatic_quantity || 0
+        );
+        const manual = Number(
+          result.delivery?.manual_quantity || 0
+        );
+
+        setMessage(
+          `پرداخت تأیید شد. ${automatic} واحد تحویل خودکار انجام شد و ${manual} واحد نیازمند تحویل دستی است.`
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "خطای غیرمنتظره در تأیید پرداخت."
+        );
+      } finally {
+        setSavingId("");
+      }
+
+      return;
+    }
+
+    setSavingId(order.id);
+    setMessage("");
+    setError("");
+
+    const { error: updateError } = await supabase
+      .from("orders")
+      .update({ payment_status: value })
+      .eq("id", order.id);
+
+    if (updateError) {
+      setError("تغییر وضعیت پرداخت انجام نشد: " + updateError.message);
+      setSavingId("");
+      return;
+    }
+
+    setOrders((current) =>
+      current.map((item) =>
+        item.id === order.id
+          ? { ...item, payment_status: value }
+          : item
+      )
+    );
+
+    setMessage("وضعیت پرداخت تغییر کرد.");
+    setSavingId("");
+  }
+
+  if (!authorized || (loading && orders.length === 0)) {
     return (
       <main
         dir="rtl"
@@ -162,7 +278,7 @@ export default function AdminOrdersPage() {
           <button
             onClick={loadOrders}
             disabled={loading}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm hover:bg-white/10"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm hover:bg-white/10 disabled:opacity-50"
           >
             <RefreshCw size={17} />
             بروزرسانی
@@ -230,27 +346,19 @@ export default function AdminOrdersPage() {
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <p className="text-xs text-gray-500">
-                      نام مشتری
-                    </p>
-                    <p className="mt-2 font-bold">
-                      {order.customer_name}
-                    </p>
+                    <p className="text-xs text-gray-500">نام مشتری</p>
+                    <p className="mt-2 font-bold">{order.customer_name}</p>
                   </div>
 
                   <div>
                     <p className="text-xs text-gray-500">
                       شماره موبایل ثبت‌شده
                     </p>
-                    <p className="mt-2" dir="ltr">
-                      {order.phone}
-                    </p>
+                    <p className="mt-2" dir="ltr">{order.phone}</p>
                   </div>
 
                   <div>
-                    <p className="text-xs text-gray-500">
-                      آیدی تلگرام
-                    </p>
+                    <p className="text-xs text-gray-500">آیدی تلگرام</p>
                     <p className="mt-2">
                       {order.telegram_username
                         ? `@${order.telegram_username.replace(/^@/, "")}`
@@ -259,9 +367,7 @@ export default function AdminOrdersPage() {
                   </div>
 
                   <div>
-                    <p className="text-xs text-gray-500">
-                      مبلغ سفارش
-                    </p>
+                    <p className="text-xs text-gray-500">مبلغ سفارش</p>
                     <p className="mt-2 font-black text-cyan-300">
                       {Number(order.total_amount).toLocaleString("fa-IR")} تومان
                     </p>
@@ -304,13 +410,9 @@ export default function AdminOrdersPage() {
 
                     <select
                       value={order.payment_status}
-                      disabled={savingId === order.id}
+                      disabled={savingId === order.id || order.payment_status === "paid"}
                       onChange={(e) =>
-                        updateOrder(
-                          order,
-                          "payment_status",
-                          e.target.value
-                        )
+                        updatePaymentStatus(order, e.target.value)
                       }
                       className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3 outline-none focus:border-cyan-400 disabled:opacity-50"
                     >
@@ -330,11 +432,7 @@ export default function AdminOrdersPage() {
                       value={order.order_status}
                       disabled={savingId === order.id}
                       onChange={(e) =>
-                        updateOrder(
-                          order,
-                          "order_status",
-                          e.target.value
-                        )
+                        updateOrderStatus(order, e.target.value)
                       }
                       className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3 outline-none focus:border-cyan-400 disabled:opacity-50"
                     >
@@ -354,7 +452,7 @@ export default function AdminOrdersPage() {
                 )}
 
                 <p className="mt-4 text-xs leading-6 text-amber-300">
-                  توجه: تغییر وضعیت پرداخت در این پنل فقط یک تغییر مدیریتی است و به‌تنهایی اثبات پرداخت بانکی محسوب نمی‌شود.
+                  توجه: فقط پس از اطمینان از دریافت واقعی وجه، پرداخت را تأیید کنید. تأیید پرداخت باعث تخصیص کدهای خودکار انبار می‌شود.
                 </p>
               </article>
             ))}
