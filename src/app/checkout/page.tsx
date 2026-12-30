@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -10,6 +10,19 @@ import {
   clearCart,
   type CartItem,
 } from "@/lib/cart";
+import {
+  ArrowRight,
+  ArrowLeft,
+  ShoppingBag,
+  ShieldCheck,
+  User,
+  Phone,
+  Send,
+  FileText,
+  Loader2,
+  CheckCircle2,
+  Package,
+} from "lucide-react";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -17,7 +30,10 @@ export default function CheckoutPage() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [telegramUsername, setTelegramUsername] = useState("");
+  const [phone, setPhone] = useState("");
   const [customerNote, setCustomerNote] = useState("");
+  const [email, setEmail] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
@@ -25,14 +41,30 @@ export default function CheckoutPage() {
   const [orderId, setOrderId] = useState("");
 
   useEffect(() => {
+    let mounted = true;
+
     async function initialize() {
       const {
         data: { user },
+        error,
       } = await supabase.auth.getUser();
 
-      if (!user) {
+      if (!mounted) return;
+
+      if (error || !user) {
         router.replace("/login");
         return;
+      }
+
+      setEmail(user.email || "");
+
+      const metadataName =
+        user.user_metadata?.full_name ||
+        user.user_metadata?.name ||
+        "";
+
+      if (metadataName) {
+        setCustomerName(String(metadataName));
       }
 
       const cart = getCart();
@@ -41,19 +73,43 @@ export default function CheckoutPage() {
     }
 
     initialize();
+
+    return () => {
+      mounted = false;
+    };
   }, [router]);
 
-  const totalAmount = items.reduce((total, item) => {
-    if (item.price === null || !Number.isFinite(Number(item.price))) {
-      return total;
-    }
+  const totalAmount = useMemo(
+    () =>
+      items.reduce((total, item) => {
+        if (
+          item.price === null ||
+          !Number.isFinite(Number(item.price))
+        ) {
+          return total;
+        }
 
-    return total + Number(item.price) * item.quantity;
-  }, 0);
+        return total + Number(item.price) * item.quantity;
+      }, 0),
+    [items]
+  );
 
-  async function submitOrder(e: React.FormEvent<HTMLFormElement>) {
+  const totalQuantity = items.reduce(
+    (total, item) => total + item.quantity,
+    0
+  );
+
+  function formatPrice(price: number) {
+    return `${new Intl.NumberFormat("fa-IR").format(price)} تومان`;
+  }
+
+  async function submitOrder(
+    e: React.FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
     setMessage("");
+
+    if (submitting) return;
 
     if (items.length === 0) {
       setMessage("سبد خرید شما خالی است.");
@@ -62,6 +118,11 @@ export default function CheckoutPage() {
 
     if (customerName.trim().length < 2) {
       setMessage("نام و نام خانوادگی را وارد کنید.");
+      return;
+    }
+
+    if (phone.trim() && !/^[0-9+\-\s()]{8,20}$/.test(phone.trim())) {
+      setMessage("شماره تماس واردشده معتبر نیست.");
       return;
     }
 
@@ -87,7 +148,12 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           customer_name: customerName.trim(),
           telegram_username: telegramUsername.trim().replace(/^@/, ""),
-          customer_note: customerNote.trim(),
+          customer_note: [
+            phone.trim() ? `شماره تماس: ${phone.trim()}` : "",
+            customerNote.trim(),
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
           items: items.map((item) => ({
             id: item.id,
             quantity: item.quantity,
@@ -104,9 +170,16 @@ export default function CheckoutPage() {
         return;
       }
 
+      if (!result.order?.id) {
+        setMessage(
+          "پاسخ سرور کامل نبود. وضعیت سفارش را در بخش سفارش‌ها بررسی کنید."
+        );
+        return;
+      }
+
       clearCart();
       setItems([]);
-      setOrderId(result.order?.id || "");
+      setOrderId(result.order.id);
       setSuccess(true);
       setMessage(result.message || "سفارش با موفقیت ثبت شد.");
     } catch {
@@ -120,9 +193,10 @@ export default function CheckoutPage() {
     return (
       <main
         dir="rtl"
-        className="flex min-h-screen items-center justify-center bg-slate-950 text-white"
+        className="flex min-h-[70vh] items-center justify-center bg-slate-950 text-white"
       >
-        در حال بارگذاری...
+        <Loader2 className="animate-spin ml-3" />
+        در حال بارگذاری اطلاعات...
       </main>
     );
   }
@@ -132,58 +206,79 @@ export default function CheckoutPage() {
       dir="rtl"
       className="min-h-screen bg-slate-950 px-4 py-10 text-white"
     >
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-6xl">
         <Link
           href="/cart"
-          className="text-sm text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
         >
-          ← بازگشت به سبد خرید
+          <ArrowRight size={17} />
+          بازگشت به سبد خرید
         </Link>
 
         <div className="mt-8">
-          <p className="text-sm font-bold text-blue-400">
+          <p className="text-sm font-bold tracking-widest text-cyan-400">
             TIKTAAK SHOP
           </p>
-          <h1 className="mt-2 text-3xl font-black">
-            تسویه‌حساب
+          <h1 className="mt-3 text-3xl font-black sm:text-4xl">
+            تکمیل سفارش
           </h1>
           <p className="mt-3 text-sm text-slate-400">
-            اطلاعات سفارش خود را بررسی و تکمیل کنید.
+            اطلاعات سفارش و مشخصات تحویل را بررسی کنید.
           </p>
         </div>
 
         {success ? (
-          <section className="mt-8 rounded-3xl border border-green-500/20 bg-green-500/[0.06] p-8 text-center">
-            <div className="text-5xl">🎉</div>
-            <h2 className="mt-5 text-2xl font-black">
-              سفارش ثبت شد!
+          <section className="mt-8 rounded-3xl border border-green-500/20 bg-green-500/[0.06] p-8 text-center sm:p-12">
+            <CheckCircle2
+              size={64}
+              className="mx-auto text-green-400"
+            />
+
+            <h2 className="mt-6 text-2xl font-black">
+              سفارش شما ثبت شد!
             </h2>
+
             <p className="mt-3 text-sm leading-7 text-slate-300">
               {message}
             </p>
 
-            {orderId && (
-              <div className="mt-5 break-all rounded-xl bg-black/20 p-4 text-xs text-slate-400">
-                شماره سفارش: {orderId}
-              </div>
-            )}
+            <div className="mt-6 rounded-2xl border border-white/10 bg-black/20 p-5">
+              <p className="text-xs text-slate-400">
+                شماره سفارش
+              </p>
+              <p className="mt-2 break-all font-mono text-sm text-cyan-300">
+                {orderId}
+              </p>
+            </div>
+
+            <div className="mt-5 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 text-sm leading-7 text-yellow-200">
+              سفارش شما در وضعیت انتظار پرداخت قرار دارد.
+              پرداخت آنلاین هنوز فعال نشده است.
+            </div>
 
             <Link
-              href="/account"
-              className="mt-6 inline-flex rounded-xl bg-blue-600 px-6 py-3 font-bold hover:bg-blue-500"
+              href="/account/orders"
+              className="mt-7 inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-600 px-7 py-4 font-bold transition hover:bg-cyan-500"
             >
-              بازگشت به حساب کاربری
+              مشاهده سفارش‌های من
+              <ArrowLeft size={18} />
             </Link>
           </section>
         ) : items.length === 0 ? (
-          <section className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-8 text-center">
-            <div className="text-5xl">🛒</div>
+          <section className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-10 text-center">
+            <ShoppingBag
+              size={55}
+              className="mx-auto text-slate-500"
+            />
             <h2 className="mt-5 text-xl font-bold">
               سبد خرید خالی است
             </h2>
+            <p className="mt-2 text-sm text-slate-400">
+              برای ثبت سفارش ابتدا محصولی به سبد خرید اضافه کنید.
+            </p>
             <Link
               href="/products"
-              className="mt-6 inline-flex rounded-xl bg-blue-600 px-6 py-3 font-bold hover:bg-blue-500"
+              className="mt-6 inline-flex rounded-xl bg-cyan-600 px-6 py-3 font-bold hover:bg-cyan-500"
             >
               مشاهده محصولات
             </Link>
@@ -194,14 +289,24 @@ export default function CheckoutPage() {
               onSubmit={submitOrder}
               className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 sm:p-8"
             >
-              <h2 className="text-xl font-black">
-                اطلاعات سفارش‌دهنده
-              </h2>
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-cyan-500/10 p-3 text-cyan-400">
+                  <User size={22} />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black">
+                    اطلاعات سفارش‌دهنده
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    مشخصات لازم برای پیگیری و تحویل سفارش
+                  </p>
+                </div>
+              </div>
 
-              <div className="mt-6 space-y-5">
+              <div className="mt-7 space-y-5">
                 <div>
                   <label className="mb-2 block text-sm font-medium">
-                    نام و نام خانوادگی
+                    نام و نام خانوادگی *
                   </label>
                   <input
                     value={customerName}
@@ -210,26 +315,43 @@ export default function CheckoutPage() {
                     minLength={2}
                     maxLength={100}
                     placeholder="نام کامل شما"
-                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none focus:border-blue-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium">
-                    آیدی تلگرام (اختیاری)
+                  <label className="mb-2 flex items-center gap-2 text-sm font-medium">
+                    <Phone size={16} />
+                    شماره تماس
+                  </label>
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    maxLength={20}
+                    inputMode="tel"
+                    placeholder="مثلاً 09123456789"
+                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 flex items-center gap-2 text-sm font-medium">
+                    <Send size={16} />
+                    آیدی تلگرام
                   </label>
                   <input
                     value={telegramUsername}
                     onChange={(e) => setTelegramUsername(e.target.value)}
                     maxLength={64}
                     placeholder="@username"
-                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none focus:border-blue-500"
+                    className="w-full rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium">
-                    توضیحات سفارش (اختیاری)
+                  <label className="mb-2 flex items-center gap-2 text-sm font-medium">
+                    <FileText size={16} />
+                    توضیحات سفارش
                   </label>
                   <textarea
                     value={customerNote}
@@ -237,14 +359,18 @@ export default function CheckoutPage() {
                     maxLength={1000}
                     rows={4}
                     placeholder="اگر توضیحی درباره سفارش دارید بنویسید..."
-                    className="w-full resize-y rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none focus:border-blue-500"
+                    className="w-full resize-y rounded-xl border border-white/10 bg-slate-900 px-4 py-4 outline-none transition focus:border-cyan-500"
                   />
                 </div>
-              </div>
 
-              <div className="mt-6 rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs leading-6 text-slate-300">
-                ثبت سفارش در این مرحله به معنی پرداخت نیست.
-                پرداخت آنلاین را در مرحله بعد اضافه می‌کنیم.
+                <div className="rounded-xl border border-white/10 bg-slate-900/70 p-4">
+                  <p className="text-xs text-slate-400">
+                    ایمیل حساب کاربری
+                  </p>
+                  <p className="mt-2 break-all text-sm text-slate-200">
+                    {email || "ثبت نشده"}
+                  </p>
+                </div>
               </div>
 
               {message && (
@@ -253,21 +379,49 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              <div className="mt-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 text-xs leading-7 text-yellow-100">
+                <ShieldCheck
+                  size={18}
+                  className="mb-2 text-yellow-400"
+                />
+                ثبت سفارش در این مرحله به معنی پرداخت نیست.
+                سفارش پس از ثبت در پنل مدیریت قابل بررسی خواهد بود.
+                پرداخت آنلاین هنوز به درگاه متصل نشده است.
+              </div>
+
               <button
                 type="submit"
                 disabled={submitting || items.length === 0}
-                className="mt-6 w-full rounded-xl bg-blue-600 px-5 py-4 font-bold transition hover:bg-blue-500 disabled:opacity-50"
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-5 py-4 font-bold transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting
-                  ? "در حال ثبت سفارش..."
-                  : "ثبت نهایی سفارش"}
+                {submitting ? (
+                  <>
+                    <Loader2 size={19} className="animate-spin" />
+                    در حال ثبت سفارش...
+                  </>
+                ) : (
+                  <>
+                    تأیید و ثبت سفارش
+                    <ArrowLeft size={19} />
+                  </>
+                )}
               </button>
             </form>
 
             <aside className="h-fit rounded-3xl border border-white/10 bg-white/[0.04] p-6">
-              <h2 className="text-xl font-black">
-                خلاصه سفارش
-              </h2>
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-cyan-500/10 p-3 text-cyan-400">
+                  <ShoppingBag size={22} />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black">
+                    خلاصه سفارش
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {totalQuantity.toLocaleString("fa-IR")} عدد محصول
+                  </p>
+                </div>
+              </div>
 
               <div className="mt-6 space-y-4">
                 {items.map((item) => (
@@ -276,36 +430,61 @@ export default function CheckoutPage() {
                     className="flex items-start justify-between gap-4 border-b border-white/10 pb-4"
                   >
                     <div className="min-w-0">
-                      <p className="font-bold">{item.name}</p>
+                      <p className="font-bold">
+                        {item.name}
+                      </p>
                       <p className="mt-1 text-xs text-slate-400">
-                        تعداد: {item.quantity}
+                        تعداد: {item.quantity.toLocaleString("fa-IR")}
                       </p>
                     </div>
 
-                    <p className="shrink-0 text-sm font-bold">
+                    <p className="shrink-0 text-sm font-bold text-slate-200">
                       {item.price === null
                         ? "استعلام قیمت"
-                        : (
+                        : formatPrice(
                             Number(item.price) * item.quantity
-                          ).toLocaleString("fa-IR") + " تومان"}
+                          )}
                     </p>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-6 flex items-center justify-between gap-3">
-                <span className="text-sm text-slate-400">
-                  جمع کل تقریبی
-                </span>
-                <span className="text-xl font-black text-blue-400">
-                  {totalAmount.toLocaleString("fa-IR")} تومان
-                </span>
+              <div className="mt-6 space-y-3">
+                <div className="flex items-center justify-between text-sm text-slate-400">
+                  <span>تعداد اقلام</span>
+                  <span>
+                    {items.length.toLocaleString("fa-IR")} محصول
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-sm text-slate-400">
+                  <span>تعداد کل</span>
+                  <span>
+                    {totalQuantity.toLocaleString("fa-IR")}
+                  </span>
+                </div>
+
+                <div className="border-t border-white/10 pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold">
+                      جمع کل تقریبی
+                    </span>
+                    <span className="text-xl font-black text-cyan-400">
+                      {formatPrice(totalAmount)}
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <p className="mt-4 text-xs leading-6 text-slate-500">
-                مبلغ نهایی سفارش توسط سرور و بر اساس قیمت ثبت‌شده محصولات
-                محاسبه می‌شود.
-              </p>
+              <div className="mt-6 rounded-xl border border-white/10 bg-slate-900/70 p-4 text-xs leading-6 text-slate-400">
+                <Package
+                  size={19}
+                  className="mb-2 text-cyan-400"
+                />
+                قیمت نهایی توسط سرور و بر اساس قیمت ثبت‌شده محصولات
+                محاسبه می‌شود. در صورت وجود محصول با قیمت استعلامی،
+                مبلغ نهایی باید توسط مدیریت مشخص شود.
+              </div>
             </aside>
           </div>
         )}
