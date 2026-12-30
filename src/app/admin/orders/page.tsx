@@ -9,6 +9,8 @@ import {
   RefreshCw,
   Package,
   Loader2,
+  Truck,
+  Send,
 } from "lucide-react";
 
 type OrderItem = {
@@ -17,6 +19,7 @@ type OrderItem = {
   quantity: number;
   unit_price: number;
   line_total: number;
+  delivery_method?: "manual" | "automatic";
 };
 
 type Order = {
@@ -41,6 +44,13 @@ export default function AdminOrdersPage() {
   const [savingId, setSavingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [deliveryValues, setDeliveryValues] = useState<
+    Record<string, string>
+  >({});
+  const [deliverySaving, setDeliverySaving] = useState("");
+  const [deliveryMessages, setDeliveryMessages] = useState<
+    Record<string, string>
+  >({});
 
   async function getAccessToken() {
     const {
@@ -87,16 +97,153 @@ export default function AdminOrdersPage() {
 
     if (loadError) {
       setError("دریافت سفارش‌ها ناموفق بود: " + loadError.message);
-    } else {
-      setOrders((data || []) as Order[]);
+      setLoading(false);
+      return;
     }
 
+    const loadedOrders = (data || []) as Order[];
+
+    const productIds = [
+      ...new Set(
+        loadedOrders.flatMap((order) =>
+          (order.items || [])
+            .map((item) => item.product_id)
+            .filter(Boolean)
+        )
+      ),
+    ];
+
+    let productMethods: Record<string, "manual" | "automatic"> = {};
+
+    if (productIds.length > 0) {
+      const { data: products, error: productsError } = await supabase
+        .from("products")
+        .select("id, delivery_method")
+        .in("id", productIds);
+
+      if (productsError) {
+        setError(
+          "دریافت روش تحویل محصولات ناموفق بود: " +
+            productsError.message
+        );
+      } else {
+        for (const product of products || []) {
+          productMethods[product.id] =
+            product.delivery_method === "automatic"
+              ? "automatic"
+              : "manual";
+        }
+      }
+    }
+
+    const enrichedOrders = loadedOrders.map((order) => ({
+      ...order,
+      items: (order.items || []).map((item) => ({
+        ...item,
+        delivery_method:
+          productMethods[item.product_id] || "manual",
+      })),
+    }));
+
+    setOrders(enrichedOrders);
     setLoading(false);
   }
 
   useEffect(() => {
     checkAdmin();
   }, []);
+
+  function deliveryKey(orderId: string, productId: string) {
+    return `${orderId}:${productId}`;
+  }
+
+  async function submitManualDelivery(
+    order: Order,
+    item: OrderItem
+  ) {
+    const key = deliveryKey(order.id, item.product_id);
+    const content = (deliveryValues[key] || "").trim();
+
+    if (!content) {
+      setDeliveryMessages((current) => ({
+        ...current,
+        [key]: "لطفاً اطلاعات تحویل را وارد کنید.",
+      }));
+      return;
+    }
+
+    if (order.payment_status !== "paid") {
+      setDeliveryMessages((current) => ({
+        ...current,
+        [key]: "ابتدا باید پرداخت سفارش تأیید شود.",
+      }));
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "آیا از ثبت این اطلاعات برای مشتری مطمئن هستید؟\n\nدر صورت وجود تحویل قبلی، اطلاعات قبلی جایگزین می‌شود."
+    );
+
+    if (!confirmed) return;
+
+    setDeliverySaving(key);
+    setDeliveryMessages((current) => ({
+      ...current,
+      [key]: "",
+    }));
+
+    try {
+      const token = await getAccessToken();
+
+      if (!token) {
+        throw new Error("نشست مدیر منقضی شده است. دوباره وارد شوید.");
+      }
+
+      const response = await fetch(
+        "/api/admin/orders/manual-delivery",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            order_id: order.id,
+            product_id: item.product_id,
+            delivery_content: content,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "ثبت اطلاعات تحویل ناموفق بود."
+        );
+      }
+
+      setDeliveryMessages((current) => ({
+        ...current,
+        [key]: "اطلاعات تحویل با موفقیت برای مشتری ثبت شد.",
+      }));
+
+      setDeliveryValues((current) => ({
+        ...current,
+        [key]: "",
+      }));
+    } catch (err) {
+      setDeliveryMessages((current) => ({
+        ...current,
+        [key]:
+          err instanceof Error
+            ? err.message
+            : "خطای غیرمنتظره در ثبت تحویل.",
+      }));
+    } finally {
+      setDeliverySaving("");
+    }
+  }
 
   async function updateOrderStatus(
     order: Order,
@@ -387,6 +534,11 @@ export default function AdminOrdersPage() {
                       >
                         <span className="text-gray-300">
                           {item.name} × {item.quantity}
+                          <span className="mr-2 text-xs text-gray-500">
+                            {item.delivery_method === "automatic"
+                              ? "(تحویل خودکار)"
+                              : "(تحویل دستی)"}
+                          </span>
                         </span>
                         <span className="shrink-0 text-gray-400">
                           {Number(item.line_total).toLocaleString("fa-IR")} تومان
@@ -395,6 +547,102 @@ export default function AdminOrdersPage() {
                     ))}
                   </div>
                 </div>
+
+                {order.payment_status === "paid" &&
+                  (order.items || []).some(
+                    (item) => item.delivery_method === "manual"
+                  ) && (
+                    <div className="mt-6 rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.05] p-4 sm:p-5">
+                      <div className="flex items-center gap-2">
+                        <Truck size={20} className="text-cyan-400" />
+                        <h3 className="font-bold text-cyan-300">
+                          تحویل دستی محصولات
+                        </h3>
+                      </div>
+
+                      <p className="mt-2 text-xs leading-6 text-gray-400">
+                        اطلاعات اکانت، کد فعال‌سازی یا لینک محصول را وارد کنید تا در حساب مشتری نمایش داده شود.
+                      </p>
+
+                      <div className="mt-5 space-y-5">
+                        {order.items
+                          .filter(
+                            (item) =>
+                              item.delivery_method === "manual"
+                          )
+                          .map((item, index) => {
+                            const key = deliveryKey(
+                              order.id,
+                              item.product_id
+                            );
+
+                            return (
+                              <div
+                                key={`${item.product_id}-${index}`}
+                                className="rounded-xl border border-white/10 bg-[#080d18] p-4"
+                              >
+                                <div className="flex flex-wrap justify-between gap-2">
+                                  <span className="font-bold">
+                                    {item.name}
+                                  </span>
+                                  <span className="text-xs text-gray-400">
+                                    تعداد: {item.quantity.toLocaleString("fa-IR")}
+                                  </span>
+                                </div>
+
+                                <textarea
+                                  value={deliveryValues[key] || ""}
+                                  onChange={(e) =>
+                                    setDeliveryValues((current) => ({
+                                      ...current,
+                                      [key]: e.target.value,
+                                    }))
+                                  }
+                                  rows={5}
+                                  maxLength={50000}
+                                  placeholder="اطلاعات تحویل را اینجا وارد کنید؛ مثلاً ایمیل و رمز عبور، کد فعال‌سازی یا لینک..."
+                                  className="mt-4 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-4 text-sm leading-7 text-white outline-none placeholder:text-gray-600 focus:border-cyan-400"
+                                />
+
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                                  <span className="text-xs text-gray-500">
+                                    {(deliveryValues[key] || "").length.toLocaleString("fa-IR")} / ۵۰٬۰۰۰
+                                  </span>
+
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      deliverySaving === key ||
+                                      !deliveryValues[key]?.trim()
+                                    }
+                                    onClick={() =>
+                                      submitManualDelivery(order, item)
+                                    }
+                                    className="flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    {deliverySaving === key ? (
+                                      <Loader2
+                                        size={17}
+                                        className="animate-spin"
+                                      />
+                                    ) : (
+                                      <Send size={17} />
+                                    )}
+                                    ثبت اطلاعات تحویل
+                                  </button>
+                                </div>
+
+                                {deliveryMessages[key] && (
+                                  <div className="mt-3 rounded-lg bg-white/[0.04] p-3 text-xs leading-6 text-cyan-200">
+                                    {deliveryMessages[key]}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
 
                 {order.customer_note && (
                   <div className="mt-4 rounded-xl bg-black/20 p-4 text-sm leading-7 text-gray-400">
