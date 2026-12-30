@@ -26,6 +26,7 @@ type Product = {
   slug: string;
   category: string;
   description: string;
+  image_url: string | null;
   price: number | null;
   pricing_type: "fixed" | "quantity" | "custom";
   min_quantity: number | null;
@@ -66,6 +67,7 @@ export default function AdminPage() {
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     checkAdmin();
@@ -143,6 +145,7 @@ export default function AdminPage() {
       slug: product.slug,
       category: product.category,
       description: product.description || "",
+      image_url: product.image_url || "",
       price: product.price?.toString() || "",
       pricing_type: product.pricing_type,
       min_quantity: product.min_quantity?.toString() || "1",
@@ -151,6 +154,43 @@ export default function AdminPage() {
     setModal(true);
   }
 
+  async function uploadProductImage(file: File) {
+  if (file.size > 5 * 1024 * 1024) {
+    alert("حجم عکس نباید بیشتر از ۵ مگابایت باشد");
+    return;
+  }
+
+  setUploadingImage(true);
+
+  try {
+    const extension = file.name.split(".").pop() || "jpg";
+    const fileName = `${Date.now()}.${extension}`;
+
+    const { error } = await supabase.storage
+      .from("product-images")
+      .upload(fileName, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+
+    if (error) throw error;
+
+    const { data } = supabase.storage
+      .from("product-images")
+      .getPublicUrl(fileName);
+
+    setForm((prev) => ({
+      ...prev,
+      image_url: data.publicUrl,
+    }));
+
+    alert("عکس با موفقیت آپلود شد");
+  } catch (error: any) {
+    alert(error.message || "خطا در آپلود عکس");
+  } finally {
+    setUploadingImage(false);
+  }
+}
   async function saveProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -161,6 +201,7 @@ export default function AdminPage() {
       slug: form.slug.trim(),
       category: form.category.trim(),
       description: form.description.trim(),
+      image_url: form.image_url.trim() || null,
       price: form.pricing_type === "custom" || form.price === ""
         ? null
         : Number(form.price),
@@ -502,6 +543,37 @@ export default function AdminPage() {
                 <label className="mb-2 block text-sm text-gray-300">توضیحات</label>
                 <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3 outline-none focus:border-cyan-400" />
               </div>
+              <div>
+  <label className="mb-2 block text-sm text-gray-300">
+    تصویر محصول
+  </label>
+
+ <input
+  type="file"
+  accept="image/png,image/jpeg,image/webp"
+  disabled={uploadingImage}
+  onChange={(e) => {
+    const file = e.target.files?.[0];
+    if (file) uploadProductImage(file);
+    e.target.value = "";
+  }}
+  className="w-full rounded-xl border border-white/10 bg-[#080d18] p-3"
+/>
+
+{uploadingImage && (
+  <p className="mt-2 text-sm text-cyan-400">
+    در حال آپلود تصویر...
+  </p>
+)}
+
+  {form.image_url && (
+    <img
+      src={form.image_url}
+      alt="پیش‌نمایش محصول"
+      className="mt-3 h-32 w-full rounded-xl border border-white/10 object-contain"
+    />
+  )}
+</div>
 
               <div>
                 <label className="mb-2 block text-sm text-gray-300">نوع قیمت‌گذاری</label>
